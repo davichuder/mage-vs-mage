@@ -1,0 +1,69 @@
+import { decisionOwner, legalActions } from './engine.ts';
+import type { Action, Game, Rng } from './engine.ts';
+import type { CardInstance } from './cards.ts';
+import { chooseEasyAction } from './bots/easy.ts';
+import { chooseMediumAction } from './bots/medium.ts';
+import { chooseHardAction } from './bots/hard.ts';
+import { chooseVeryHardAction } from './bots/very-hard.ts';
+import type { BotObservation, MediumObservation } from './bots/types.ts';
+
+export const BOT_DIFFICULTIES = [
+  { id: 'easy', label: 'Fácil', description: 'Elige al azar entre las opciones legales, sin estrategia.' },
+  { id: 'medium', label: 'Medio', description: 'Favorece jugadas útiles con azar ponderado, usando su mano y la información pública.' },
+  { id: 'hard', label: 'Difícil', description: 'Planifica jugadas cortas y respuestas públicas, con azar entre las mejores opciones y sin información oculta.' },
+  { id: 'very-hard', label: 'Muy difícil', description: 'Planifica secuencias y respuestas públicas con límites de búsqueda, sin información oculta.' },
+] as const;
+export type BotDifficulty = typeof BOT_DIFFICULTIES[number]['id'];
+
+// Only these trusted adapters receive Game; strategies receive detached whitelists.
+const decisionAdapters: Record<BotDifficulty, (game: Game, rng: Rng) => Action | undefined> = {
+  easy: (game, rng) => chooseEasyAction(botObservation(game), rng),
+  medium: (game, rng) => chooseMediumAction(mediumObservation(game), rng),
+  hard: (game, rng) => chooseHardAction(mediumObservation(game), rng),
+  'very-hard': (game, rng) => chooseVeryHardAction(mediumObservation(game), rng),
+};
+const actionFields = new Set(['type', 'choice', 'card', 'unit', 'target', 'cell', 'source', 'path', 'attackType', 'effect']);
+
+export function botObservation(game: Game): BotObservation {
+  return {
+    phase: game.phase,
+    reacting: game.pending !== undefined,
+    actions: legalActions(game).map(action => Object.fromEntries(
+      Object.entries(action).filter(([field]) => actionFields.has(field)).map(([field, value]) => [
+        field, field === 'path' ? [...value] : value,
+      ]),
+    ) as Action),
+  };
+}
+
+export function chooseBotAction(game: Game, difficulty: BotDifficulty, rng: Rng = Math.random): Action | undefined {
+  if (!Object.hasOwn(decisionAdapters, difficulty)) throw new Error('Unsupported bot difficulty');
+  return decisionAdapters[difficulty](game, rng);
+}
+
+const knownCard = ({ uid, id }: CardInstance): CardInstance => ({ uid, id });
+
+export function mediumObservation(game: Game): MediumObservation {
+  const owner = decisionOwner(game);
+  const pending = game.pending;
+  return {
+    ...botObservation(game),
+    owner,
+    hand: game.players[owner].hand.map(knownCard),
+    players: game.players.map(player => ({
+      health: player.health, sanity: player.sanity, matter: player.matter, focus: player.focus,
+      turns: player.turns, delirium: player.delirium, handCount: player.hand.length,
+      deckCount: player.deck.length, grave: player.grave.map(knownCard),
+    })) as MediumObservation['players'],
+    units: game.units.map(unit => ({
+      card: knownCard(unit.card), owner: unit.owner, cell: unit.cell, bornOn: unit.bornOn,
+      damage: unit.damage, resPenalty: unit.resPenalty, moved: unit.moved, attacked: unit.attacked,
+      stunUntil: unit.stunUntil, bleedOn: unit.bleedOn,
+      equipment: unit.equipment ? knownCard(unit.equipment) : undefined,
+    })),
+    pending: pending ? pending.kind === 'reincarnate'
+      ? { kind: pending.kind, card: knownCard(pending.card) }
+      : { kind: pending.kind, target: pending.target, ...(pending.kind === 'opportunity' ? { cell: pending.cell } : {}) }
+      : undefined,
+  };
+}

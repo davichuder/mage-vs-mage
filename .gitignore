@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+dist/
+.codegraph/
+.playwright-mcp/
+*.log
+.~lock.*#
+~$*.docx

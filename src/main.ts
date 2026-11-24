@@ -1,0 +1,614 @@
+import './style.css';
+import { CARDS } from './game/cards.ts';
+import { pieceGlyph } from './game/pieces.ts';
+import { publicZone } from './game/public-zones.ts';
+import type { CardDefinition, AttackType } from './game/cards.ts';
+import { createGame, applyAction, legalActions, decisionOwner, unitById, coordinate, remainingRes, row } from './game/engine.ts';
+import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
+import { automaticAction, privateHandOwner, nextViewer } from './game/session.ts';
+import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
+import type { BotDifficulty } from './game/bots.ts';
+
+const app = document.querySelector<HTMLDivElement>('#app')!;
+const rulebook = new URL('../docs/Mage_vs_Mage_GDD_MVP_local_v04.docx', import.meta.url).href;
+let game: Game | undefined;
+let viewer: Owner | undefined;
+let selectedCard: string | undefined;
+let selectedUnit: string | undefined;
+let castSource: number | undefined;
+let attackType: AttackType | undefined;
+let botTimer: ReturnType<typeof setTimeout> | undefined;
+let botWorker: Worker | undefined;
+let workerTimer: ReturnType<typeof setTimeout> | undefined;
+let rollTimer: ReturnType<typeof setTimeout> | undefined;
+let rollQueue: Roll[] = [];
+let shownRoll: Roll | undefined;
+let rollRevealed = false;
+let initiativePresentation = false;
+let message = '';
+let localSetup = false;
+let botSetup = false;
+let botDifficulty: BotDifficulty = BOT_DIFFICULTIES[0].id;
+let phaseNotice = false;
+let cleanupNoticeComplete = false;
+let effectNotice = '';
+let attackTarget: string | undefined;
+let rollAnimation: ReturnType<typeof setInterval> | undefined;
+let foreground = '';
+let returnFocusKey: string | undefined;
+
+const names = { body: 'Cuerpo', mind: 'Mente', hybrid: 'Híbrida' };
+const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', finished: 'Partida terminada' };
+const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio' };
+const effectHelp: Record<Effect, string> = {
+  push: 'Desplaza una casilla hacia la Retaguardia de su dueño. No provoca oportunidad.',
+  bleed: 'Su próximo movimiento voluntario en su próximo turno causa 1 de daño, incluso Astral. No se acumula.',
+  rend: 'Reduce su RES máxima en 1; conserva el daño recibido y puede destruirla. Se acumula.',
+  amnesia: 'El Mago atacado descarta una carta aleatoria de su mano.',
+  vertigo: 'Impide moverse, atacar y dar oportunidad hasta terminar su próximo turno.',
+  delirium: 'Pierde 2 de Cordura al inicio de sus próximos dos turnos. Reaplicarlo renueva, no acumula.',
+};
+const escape = (value: string | number) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+function glyph(card?: CardDefinition, large = false): string {
+  const family = card?.family ?? 'hybrid';
+  const shape = family === 'body'
+    ? '<path d="M32 8 54 48H10Z"/><path d="M21 39h22M32 17v28"/>'
+    : family === 'mind'
+      ? '<path d="M5 32q27-34 54 0Q32 66 5 32Z"/><circle cx="32" cy="32" r="11"/><path d="M32 9v7m0 32v7"/>'
+      : '<path d="m32 5 24 42H8Z"/><circle cx="32" cy="33" r="15"/><path d="M32 18v30M17 33h30"/>';
+  return `<svg class="sigil ${family}${large ? ' sigil-large' : ''}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${shape}</svg>`;
+}
+
+function cost(card: CardDefinition): string {
+  return `<span class="cost" aria-label="Costo: ${card.matter} Materia y ${card.focus} Foco">${card.matter ? `<span class="matter-dot">${card.matter} M</span>` : ''}${card.focus ? `<span class="focus-dot">${card.focus} F</span>` : ''}</span>`;
+}
+
+function icon(kind: 'attack' | 'move' | 'blocked' | 'heart' | 'sword' | 'brain' | Effect): string {
+  const paths = {
+    attack: '<path d="m4 3 7 7-3 3-7-7V3h3Zm16 0-7 7 3 3 7-7V3h-3ZM4 20l5-5m6 0 5 5M3 15l6 6m6 0 6-6"/>',
+    move: '<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',
+    blocked: '<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>',
+    heart: '<path d="M12 21 3 12C-3 4 7-1 12 6c5-7 15-2 9 6Z"/>',
+    sword: '<path d="m6 14 11-11h4v4L10 18M4 12l8 8M3 21l5-5"/>',
+    brain: '<path d="M12 5c-2-4-7-2-7 2-3 1-3 5-1 6-2 3 0 6 3 6 1 3 4 3 5 1 1 2 4 2 5-1 3 0 5-3 3-6 2-1 2-5-1-6 0-4-5-6-7-2Zm0 0v15M7 9c2 0 3 1 3 3m7-3c-2 0-3 1-3 3"/>',
+    vertigo: '<path d="M12 12c-2-2 1-4 3-2 3 3-1 7-4 6-5-1-5-8-1-10 6-4 12 2 10 8-2 7-12 9-16 3"/>',
+    bleed: '<path d="M12 2C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-13Z"/>',
+    rend: '<path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5l-8-3Zm1 3-3 5 4 1-3 5"/>',
+    push: '<path d="M3 8h10M3 12h13M3 16h10m1-9 5 5-5 5"/>',
+    amnesia: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 12h6"/>',
+    delirium: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm7-2 3-2-1 4 4-1-3 5"/>',
+  };
+  return `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[kind]}</svg>`;
+}
+
+function effectIcon(effect: Effect, detail = ''): string {
+  const label = `${effectNames[effect]}: ${effectHelp[effect]}${detail ? ` ${detail}` : ''}`;
+  return `<span class="effect-icon" data-effect-icon="${effect}" title="${escape(label)}" aria-label="${escape(label)}">${icon(effect)}${detail ? `<b>${escape(detail)}</b>` : ''}</span>`;
+}
+
+function cardStats(card: CardDefinition): string {
+  if (card.kind !== 'creature') return `<span>${card.kind === 'equipment' ? 'Equipamiento' : 'Hechizo inmediato'}</span>`;
+  return `<span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')} ATK <b>${card.atk}</b></span><span title="Resistencia">${icon('heart')} RES <b>${card.res}</b></span><span title="Movimiento">MOV <b>${card.mov === 'astral' ? 'Astral' : card.mov}</b></span>`;
+}
+
+function cardEffects(card: CardDefinition): string {
+  const effects: Effect[] = card.kind === 'creature' || card.kind === 'equipment'
+    ? card.attack === 'physical' ? ['push', 'bleed', 'rend'] : card.kind === 'equipment' ? ['push', 'bleed', 'rend', 'vertigo', 'amnesia', 'delirium'] : ['vertigo', 'amnesia', 'delirium'] : [];
+  return effects.length ? `<details class="card-effects"><summary>Efectos de ataque y condiciones</summary><p>Con 3–5, elige un efecto válido: físicos contra criaturas; Vértigo contra criaturas; Amnesia o Delirio contra el Mago. Un 6 es crítico, sin efecto normal.</p>${effects.map(effect => `<p><b>${effectNames[effect]}.</b> ${effectHelp[effect]}</p>`).join('')}</details>` : '';
+}
+
+function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
+  if (card.kind !== 'creature') return pieceGlyph(card);
+  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}` : '';
+  return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit?.equipment ? '<span class="equipped-mark" title="Equipamiento Fantasmal">◇</span>' : ''}${statuses ? `<span class="unit-status">${statuses}</span>` : ''}</span>`;
+}
+
+function cardFace(card: CardDefinition, owner?: Owner): string {
+  return `<span class="game-card-top"><span class="family-label">${glyph(card)}${names[card.family]}</span>${cost(card)}</span><span class="card-illustration">${cardToken(card, owner)}</span><h3>${escape(card.name)}</h3><span class="card-statline">${cardStats(card)}</span>`;
+}
+
+function cardReference(card: CardDefinition, owner?: Owner): string {
+  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${cardEffects(card)}`;
+}
+
+function header(inMatch = false): string {
+  return `<header class="topbar"><a class="brand" href="#" data-home>${glyph()}<span>Mage <i>vs.</i> Mage<small>Out of your mind</small></span></a><nav aria-label="Menú principal"><button class="btn btn-ghost btn-sm" data-deck>Mazo</button><button class="btn btn-ghost btn-sm" data-rules>Reglamento</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-restart>Reiniciar</button><button class="btn btn-ghost btn-sm" data-exit>Salir</button>' : '<span class="local-note">Partida local · v0.1</span>'}</nav></header>`;
+}
+
+function startScreen(): string {
+  if (localSetup) return `${header()}<main class="handoff-screen"><h1>¿Quiénes juegan?</h1><p>Ambos nombres son obligatorios.</p><form class="player-setup" data-local-setup><label>Jugador del Sur · azul<input class="input" id="south-name" required maxlength="30" autocomplete="off"></label><label>Jugador del Norte · rojo<input class="input" id="north-name" required maxlength="30" autocomplete="off"></label><button class="btn btn-primary" type="submit">Comenzar duelo</button><button class="btn" type="button" data-setup-back>Volver</button></form></main>`;
+  if (botSetup) return `${header()}<main class="handoff-screen"><h1>Elige la dificultad</h1><form class="player-setup" data-bot-setup><label for="bot-difficulty">Dificultad</label><select class="select" id="bot-difficulty" name="difficulty" aria-describedby="bot-description">${BOT_DIFFICULTIES.map(level => `<option value="${escape(level.id)}" ${level.id === botDifficulty ? 'selected' : ''}>${escape(level.label)}</option>`).join('')}</select><p id="bot-description">${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)}</p><button class="btn btn-primary" type="submit">Comenzar duelo</button><button class="btn" type="button" data-setup-back>Volver</button></form></main>`;
+  return `${header()}<main class="welcome"><section class="welcome-copy">
+    <p class="edition">Un duelo táctico cartesiano</p><h1>La batalla también<br>ocurre <em>dentro.</em></h1>
+    <p class="welcome-description">Protege tu cuerpo. Conserva la cordura.<br>Conquista un tablero donde la fuerza y el pensamiento siguen reglas distintas.</p>
+    <div class="start-actions"><button class="btn btn-primary" data-start="bot">Jugar contra el bot <span aria-hidden="true">◇</span></button><button class="btn" data-start="hotseat">Dos jugadores · misma pantalla</button></div>
+    <p class="start-note">${escape(BOT_DIFFICULTIES[0].description)}<br>Sin cuentas, conexión a servicios ni guardado de partidas.</p>
+    <div class="welcome-facts"><span><b>30</b> cartas por Mago</span><span><b>24</b> casillas de combate</span><span><b>2</b> formas de vencer</span></div></section>
+    <section class="welcome-table" aria-label="Representación del tablero y las dos fuerzas"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="preview-board">${Array.from({ length: 24 }, (_, i) => `<div class="preview-cell ${(row(i) + i % 6) % 2 ? 'dark' : ''}">${i === 8 ? pieceGlyph(CARDS.C01) : i === 15 ? pieceGlyph(CARDS.M02) : i === 20 ? pieceGlyph(CARDS.H01) : ''}</div>`).join('')}</div><div class="force-label body-label"><span class="matter-dot">Materia</span><strong>Res extensa</strong></div><div class="force-label mind-label"><span class="focus-dot">Foco</span><strong>Res cogitans</strong></div><p class="table-caption">Agota la Vida <span>o</span> la Cordura del rival.</p></section></main>
+    <footer class="welcome-footer">Dos mazos idénticos. Dos voluntades opuestas.<span>Reglamento aprobado v04</span></footer>`;
+}
+
+function playerBar(owner: Owner): string {
+  const player = game!.players[owner];
+  const active = game!.active === owner && game!.phase !== 'finished';
+  return `<section class="player-bar owner-${owner} ${active ? 'active-player' : ''}" aria-label="Estado de ${escape(player.name)}">
+    <div class="player-identity"><span class="player-seal">${owner === 0 ? 'S' : 'N'}</span><div><h2>${escape(player.name)}</h2><span>${owner === 0 ? 'Sur · azul' : 'Norte · rojo'} · ${active ? 'Turno activo' : 'En espera'}${player.delirium ? ` · ${effectIcon('delirium', String(player.delirium))}` : ''}</span></div></div>
+    <div class="vitals"><label>${icon('heart')} Vida <strong>${player.health}<small>/20</small></strong><progress class="health-meter" max="20" value="${player.health}" aria-label="Vida de ${escape(player.name)}"></progress></label><label>Cordura <strong>${player.sanity}<small>/20</small></strong><progress class="sanity-meter" max="20" value="${player.sanity}" aria-label="Cordura de ${escape(player.name)}"></progress></label></div>
+    <div class="player-resources"><span class="matter-dot" title="Materia">${player.matter}<small>Materia</small></span><span class="focus-dot" title="Foco">${player.focus}<small>Foco</small></span></div><div class="zone-counts"><span>Mazo <b>${player.deck.length}</b> · Mano <b>${player.hand.length}</b></span><div class="flex flex-wrap justify-end gap-x-3"><button class="zone-link" data-zone="${owner}" data-zone-kind="grave">Cementerio ${player.grave.length}</button><button class="zone-link" data-zone="${owner}" data-zone-kind="exile">Exilio ${player.exile.length}</button></div></div></section>`;
+}
+
+function currentActions(): Action[] {
+  if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'bot' && decisionOwner(game) === 1)) return [];
+  return legalActions(game);
+}
+
+function selectionActions(): Action[] {
+  const actions = currentActions();
+  if (game?.pending) return actions;
+  if (selectedCard) return actions.filter(action => action.card === selectedCard && action.type === (game?.phase === 'discard' ? 'discard' : 'play') &&
+    (castSource === undefined || action.source === castSource));
+  if (selectedUnit) return actions.filter(action => action.unit === selectedUnit && (!attackType || action.attackType === attackType));
+  return [];
+}
+
+function board(): string {
+  const actions = selectionActions();
+  const available = legalActions(game!);
+  const card = game!.players[decisionOwner(game!)].hand.find(c => c.uid === selectedCard);
+  const needsSource = card && CARDS[card.id].kind === 'spell' && castSource === undefined;
+  const needsType = false;
+  let squares = '';
+  const perspective = game!.mode === 'bot' ? 0 : viewer ?? game!.active;
+  for (let visualRow = 0; visualRow < 4; visualRow++) {
+    const r = perspective === 0 ? 3 - visualRow : visualRow;
+    for (let visualCol = 0; visualCol < 6; visualCol++) {
+      const col = perspective === 0 ? visualCol : 5 - visualCol;
+      const cell = r * 6 + col;
+      const unit = game!.units.find(piece => piece.cell === cell);
+      const card = unit ? CARDS[unit.card.id] : undefined;
+      const valid = !needsType && actions.some(action => needsSource ? action.source === cell : action.cell === cell || (unit && (action.target === unit.card.uid || (action.type === 'opportunity' && action.unit === unit.card.uid))));
+      const isSelected = Boolean(unit && unit.card.uid === selectedUnit) || castSource === cell;
+      const zone = r === 0 ? 'Retaguardia Sur' : r === 3 ? 'Retaguardia Norte' : r === 1 ? 'Vanguardia Sur' : 'Vanguardia Norte';
+      const statuses = unit ? [unit.stunUntil !== undefined ? `Vértigo: ${effectHelp.vertigo}` : '', unit.bleedOn !== undefined ? `Hemorragia: ${effectHelp.bleed}` : '', unit.resPenalty ? `Hendidura ${unit.resPenalty}: ${effectHelp.rend}` : ''].filter(Boolean) : [];
+      const tracked = unit && unit.owner === game!.active && !game!.pending && ['move', 'combat'].includes(game!.phase);
+      const ready = tracked && available.some(a => a.unit === unit.card.uid && a.type === (game!.phase === 'move' ? 'move' : 'attack'));
+      const status = tracked ? ready ? game!.phase === 'move' ? 'Puede mover' : 'Puede atacar' : unit.stunUntil !== undefined ? 'Vértigo' : game!.phase === 'move' && unit.moved ? 'Ya movió' : game!.phase === 'combat' && unit.attacked ? 'Ya atacó' : 'No disponible' : '';
+      const label = `${coordinate(cell)}, ${zone}${unit ? `, ${card!.name}, ${game!.players[unit.owner].name}, ATK ${card!.atk}, RES restante ${remainingRes(unit)}${statuses.length ? `, ${statuses.join(', ')}` : ''}${status ? `, ${status}` : ''}` : ', libre'}${valid ? ', objetivo disponible' : ''}`;
+      squares += `<button class="board-cell ${(r + col) % 2 ? 'dark-cell' : ''} ${valid ? `legal-cell ${game!.phase === 'combat' ? 'attack-target' : 'move-target'}` : ''} ${isSelected ? 'selected-cell' : ''} ${tracked ? ready ? 'ready-unit' : 'spent-unit' : ''}" data-cell="${cell}" data-focus-key="cell-${cell}" aria-label="${escape(label)}" aria-pressed="${isSelected}">
+        <span class="coordinate">${coordinate(cell)}</span>${status ? `<span class="unit-availability" title="${escape(status)}">${icon(!ready ? 'blocked' : game!.phase === 'move' ? 'move' : 'attack')}<span>${status}</span></span>` : ''}${unit ? `${cardToken(card!, unit.owner, unit)}<span class="unit-name">${escape(card!.name)}</span>` : valid ? '<span class="destination-mark" aria-hidden="true"></span>' : ''}</button>`;
+    }
+  }
+  const edge = (owner: Owner, reference: string) => {
+    const targets = !needsType ? actions.filter(a => a.type === 'attack' && a.target === `mage-${owner}`) : [];
+    return `<div class="board-edge ${targets.length ? 'mage-target' : ''}"><span>Retaguardia ${owner === 0 ? 'Sur' : 'Norte'} · ${escape(game!.players[owner].name)}</span>${targets.length ? targets.map(a => `<div data-mage-target>${actionButton(a, `Atacar al Mago${targets.length > 1 ? ` · ${a.attackType === 'physical' ? 'Vida' : 'Cordura'}` : ''}`)}</div>`).join('') : `<span>${reference}</span>`}</div>`;
+  };
+  return `<div class="board-frame" data-perspective="${perspective}">${edge(perspective === 0 ? 1 : 0, 'Campo rival')}<div class="tactical-board" role="group" aria-label="Tablero táctico de cuatro filas por seis columnas">${squares}</div>${edge(perspective, 'Tu campo de referencia')}</div>`;
+}
+
+function hand(): string {
+  const owner = privateHandOwner(game!, viewer);
+  if (owner === undefined) return '<section class="hand-panel"><p>Mano oculta</p></section>';
+  const player = game!.players[owner];
+  const canAct = decisionOwner(game!) === owner && !game!.pending && ['deploy', 'discard'].includes(game!.phase);
+  const available = currentActions();
+  const cards = player.hand.map(instance => {
+    const card = CARDS[instance.id];
+    const playable = canAct && available.some(action => action.card === instance.uid);
+    const reason = playable ? game!.phase === 'discard' ? 'Disponible para descartar' : 'Disponible para jugar' : !canAct ? 'No se juega en esta etapa' : player.matter < card.matter || player.focus < card.focus ? 'Recursos insuficientes' : 'Sin origen u objetivo legal';
+    return { playable, html: `<article class="card game-card ${card.family} ${selectedCard === instance.uid ? 'selected-card' : ''} ${playable ? 'playable-card' : 'unplayable-card'}"><button class="card-select" data-select-card="${escape(instance.uid)}" data-focus-key="card-${escape(instance.uid)}" aria-pressed="${selectedCard === instance.uid}" aria-label="${escape(card.name)}, ${escape(reason)}">${cardFace(card, owner)}</button><button class="btn btn-ghost btn-sm info-button" data-info-card="${card.id}" aria-label="Información y efectos de ${escape(card.name)}">i</button></article>` };
+  });
+  return `<section class="hand-panel" data-hand-owner="${owner}" aria-label="Mano de ${escape(player.name)}"><div class="section-heading"><h2>Mano de ${escape(player.name)}</h2><span>${player.hand.length} cartas · máximo 7 al cerrar el turno</span></div><div class="hand-strip">${[true, false].map(playable => {
+    const group = cards.filter(card => card.playable === playable);
+    return group.length ? `<div class="hand-group"><h3>${playable ? 'Disponibles' : 'No jugables ahora'} · ${group.length}</h3><div class="hand-cards">${group.map(card => card.html).join('')}</div></div>` : '';
+  }).join('')}</div>${!cards.length ? '<p class="empty-hand">No quedan cartas en tu mano.</p>' : ''}</section>`;
+}
+
+function actionButton(action: Action, title: string, description = ''): string {
+  const index = legalActions(game!).findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(action));
+  return `<button class="btn action-option" data-action="${index}" data-focus-key="action-${index}"><span>${escape(title)}${description ? `<small>${escape(description)}</small>` : ''}</span><span aria-hidden="true">›</span></button>`;
+}
+
+function describeAction(action: Action): string {
+  if (action.type === 'opportunity') {
+    const unit = unitById(game!, action.unit)!;
+    return `${CARDS[unit.card.id].name} · ${coordinate(unit.cell)}`;
+  }
+  if (action.type === 'play') {
+    if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
+    if (action.target) {
+      const unit = unitById(game!, action.target);
+      const recalled = game!.players[game!.active].grave.find(c => c.uid === action.target);
+      return `${unit ? 'Elegir' : 'Recuperar'} ${unit ? CARDS[unit.card.id].name : recalled ? CARDS[recalled.id].name : 'objetivo'}`;
+    }
+    return `Lanzar desde ${coordinate(action.source!)}`;
+  }
+  if (action.type === 'discard') return 'Descartar esta carta';
+  return 'Resolver acción';
+}
+
+function commandPanel(): string {
+  const state = game!;
+  const owner = decisionOwner(state);
+  const player = state.players[owner];
+  const busy = state.mode === 'bot' && owner === 1 && state.phase !== 'finished';
+  const actions = currentActions();
+  let content = '';
+  if (state.phase === 'finished') {
+    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><button class="btn btn-primary" data-restart>Nueva partida</button></div>`;
+  } else if (busy) {
+    content = `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
+  } else if (state.pending?.kind === 'opportunity') {
+    content = `<h2>Golpe de oportunidad</h2><p>${escape(player.name)}, elige quién intenta detener el movimiento. Impacta con 3–6 y causa 1 de daño.</p>${actions.map(action => actionButton(action, describeAction(action))).join('')}`;
+  } else if (state.pending?.kind === 'effect') {
+    content = actions.length === 1 ? '<p>Aplicando el único efecto disponible…</p>' : `<h2>Elige el efecto</h2><p>El daño del ataque ya está aplicado.</p>${actions.map(action => actionButton(action, effectNames[action.effect!], effectHelp[action.effect!])).join('')}`;
+  } else if (state.pending?.kind === 'reincarnate') {
+    const card = CARDS[state.pending.card.id];
+    content = `<h2>Reencarnación</h2>${glyph(card)}<h3>${escape(card.name)}</h3><p>Paga 1 de Materia y 1 de Foco para devolverla a las últimas tres posiciones de tu mazo.</p>${actions.map(action => actionButton(action, action.choice === 'yes' ? 'Pagar y reencarnar' : 'Enviar al cementerio')).join('')}`;
+  } else if (state.phase === 'recharge') {
+    const labels: Record<string, [string, string]> = { matter: ['+2 Materia', 'Energía física'], focus: ['+2 Foco', 'Energía mental'], both: ['+1 Materia y +1 Foco', 'Reserva equilibrada'] };
+    content = `<h2>Recarga tu reserva</h2><p>Elige una opción. El límite de 5 por recurso se aplica al finalizar el turno.</p>${actions.map(action => actionButton(action, ...labels[action.choice!])).join('')}`;
+  } else {
+    const instance = player.hand.find(card => card.uid === selectedCard);
+    const piece = unitById(state, selectedUnit);
+    const card = instance ? CARDS[instance.id] : piece ? CARDS[piece.card.id] : undefined;
+    if (card) {
+      content = `<div class="inspector ${card.family}">${instance ? `<h3>${escape(card.name)}</h3>` : cardReference(card, piece?.owner)}${piece ? `<p class="unit-detail">${coordinate(piece.cell)} · ${escape(state.players[piece.owner].name)}<br>RES restante: ${remainingRes(piece)}${piece.moved ? ' · Ya se movió' : ''}${piece.attacked ? ' · Ya atacó' : ''}${piece.stunUntil !== undefined ? '<br>Vértigo activo' : ''}${piece.bleedOn !== undefined ? '<br>Hemorragia activa' : ''}${piece.resPenalty ? `<br>Hendidura: −${piece.resPenalty} RES máxima` : ''}</p>` : ''}</div>`;
+      let candidates = selectionActions();
+      if (instance && card.kind === 'spell' && state.phase === 'deploy' && candidates.length && castSource === undefined) {
+        content += '<p class="instruction">Elige una casilla libre resaltada de tu Retaguardia como origen del hechizo.</p>';
+      } else {
+        if (candidates.some(action => action.type === 'move' || action.type === 'attack')) content += '<p class="instruction">Selecciona una casilla o un objetivo resaltado en el tablero.</p>';
+        if (candidates.some(action => action.type === 'attack' && action.target?.startsWith('mage-'))) content += '<p class="instruction">Ataca al Mago desde el borde resaltado del tablero.</p>';
+        const listed = candidates.filter(action => ['play', 'discard'].includes(action.type));
+        if (listed.length) content += `<div class="action-list">${listed.map(action => actionButton(action, describeAction(action))).join('')}</div>`;
+        if (!candidates.length) content += '<p class="unavailable">No tiene acciones disponibles en esta etapa. Revisa recursos, objetivos, Vértigo o el turno de invocación.</p>';
+      }
+    } else {
+      const hints = { scrap: 'Puedes desguazar una criatura de Cuerpo de tu cementerio.', deploy: 'Selecciona una carta de tu mano para invocarla, equiparla o lanzar un hechizo.', move: 'Selecciona una criatura propia para ver sus destinos legales.', combat: 'Selecciona una criatura propia para ver a quién puede atacar.', discard: player.hand.length > 7 ? `Elige ${player.hand.length - 7} carta(s) de tu mano para descartar.` : 'La limpieza está completa.', recharge: '', finished: '' };
+      content = `<h2>${phaseNames[state.phase]}</h2><p>${hints[state.phase]}</p><div class="quiet-sigil">${glyph(undefined, true)}</div>`;
+    }
+    const scrap = actions.filter(action => action.type === 'scrap');
+    if (scrap.length) content += `<section class="card scrap-options" aria-label="Desguazar"><h3>Desguazar · +1 Materia</h3><p>Una vez por turno: exilia una criatura de Cuerpo de tu cementerio y gana 1 de Materia. La carta sale de la partida.</p>${scrap.map(action => actionButton(action, `Desguazar ${CARDS[player.grave.find(c => c.uid === action.card)!.id].name}`)).join('')}</section>`;
+    const end = actions.find(action => action.type === 'end');
+    if (end && (state.phase !== 'discard' || cleanupNoticeComplete)) content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
+  }
+  const selected = player.hand.find(c => c.uid === selectedCard);
+  const choosingRecall = selected?.id === 'M04' && castSource !== undefined;
+  const choosingType = attackTarget !== undefined;
+  if (choosingType) content = `<h2>Tipo de ataque</h2><p>Elige cómo atacar al objetivo.</p>${actions.filter(action => action.type === 'attack' && action.unit === selectedUnit && action.target === attackTarget).map(action => actionButton(action, action.attackType === 'physical' ? 'Físico' : 'Mental')).join('')}`;
+  if (!shownRoll && !busy && ((state.pending && !(state.pending.kind === 'effect' && actions.length === 1)) || choosingRecall || choosingType || state.phase === 'finished')) {
+    foreground = content + (choosingRecall || choosingType ? '<button class="btn" data-cancel-selection>Cancelar selección</button>' : '');
+    content = '<p>Resuelve la elección en primer plano para continuar.</p>';
+  }
+  const roll = state.lastRoll;
+  return `<aside class="sidebar ${state.phase === 'recharge' && !state.pending ? 'recharge-active' : ''}"><section class="command-panel" aria-label="Acciones disponibles">${message ? `<p class="error-message" role="alert">${escape(message)}</p>` : ''}${content}</section><section class="dice-panel" aria-label="Última tirada"><div><span>Última tirada</span><p>${escape(roll?.label ?? 'Sin tiradas')}</p></div><div class="dice">${roll ? dice(roll, true) : '—'}</div></section><section class="chronicle"><div class="section-heading"><h2>Crónica del duelo</h2><span>Pública</span></div><ol aria-live="polite" aria-relevant="additions">${state.log.slice(-35).reverse().map(entry => `<li>${entry.die ? `<span class="log-die">${entry.die}</span>` : ''}${escape(entry.text)}</li>`).join('')}</ol></section></aside>`;
+}
+
+function dice(roll: Roll, revealed: boolean): string {
+  return roll.values.map((value, index) => {
+    const owner = roll.owners?.[index] ?? game!.active;
+    const name = `${game!.players[owner].name} · ${owner === 0 ? 'Sur' : 'Norte'}`;
+    return `<div class="die-group owner-${owner}"><span class="die-owner">${escape(name)}</span><span class="die-face ${revealed ? '' : 'rolling'}" aria-label="${escape(name)}: ${revealed ? value : 'tirando'}">${dieFace(revealed ? value : 5)}</span></div>`;
+  }).join('');
+}
+
+function dieFace(value: number): string {
+  const corners = [[16, 16], [48, 48], [48, 16], [16, 48]];
+  const points = value === 1 ? [[32, 32]] : value === 2 ? corners.slice(0, 2) : value === 3 ? [...corners.slice(0, 2), [32, 32]] : value === 4 ? corners : value === 5 ? [...corners, [32, 32]] : [...corners, [16, 32], [48, 32]];
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="currentColor"/>`).join('')}</svg>`;
+}
+
+function rollScreen(): string {
+  const values = shownRoll!.values;
+  const paired = values.length === 2;
+  const explanation = paired ? values[0] === values[1] ? 'Empate: ambos vuelven a tirar.' : `${game!.players[values[0] > values[1] ? 0 : 1].name} ${initiativePresentation ? 'comienza' : 'gana el desempate'}: ${Math.max(...values)} supera a ${Math.min(...values)}.` : 'El resultado se registra en la crónica y en Última tirada.';
+  return `<section class="roll-screen" aria-label="Presentación de dados"><h2>${escape(shownRoll!.label)}</h2><p>${rollRevealed ? 'Resultado' : 'Tirando los dados'}</p><div class="dice">${dice(shownRoll!, rollRevealed)}</div><p class="roll-explanation" role="status">${rollRevealed ? escape(explanation) : 'Cada dado pertenece al jugador indicado. Las acciones esperan hasta confirmar el resultado.'}</p>${rollRevealed ? `<button class="btn btn-primary" data-roll-next>${initiativePresentation && !rollQueue.length ? 'Comenzar turno' : 'OK · Continuar'}</button>` : ''}</section>`;
+}
+
+function turnPanel(): string {
+  const state = game!;
+  const owner = decisionOwner(state);
+  const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete y después finaliza el turno.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
+  const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
+  const busy = state.mode === 'bot' && owner === 1 && state.phase !== 'finished';
+  const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard'] as const;
+  return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? 'Elige entre las opciones legales disponibles. Puedes consultar el mazo o el reglamento mientras esperas.' : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;
+}
+
+function handoffScreen(): string {
+  return `${header(true)}<main class="handoff-screen"><div class="handoff-symbol">${glyph(undefined, true)}</div><p>La información privada está oculta</p><h1>Pasa el control a<br><em>${escape(game!.players[decisionOwner(game!)].name)}</em></h1><p>${game!.pending ? 'Debe resolver una reacción. Después se devolverá el control.' : 'Su mano se mostrará solo después de confirmar.'}</p><button class="btn btn-primary" data-ready>Estoy listo · mostrar mi mano</button><small>No hay guardado: recargar pierde la partida.</small></main>`;
+}
+
+function render(): void {
+  const focused = (document.activeElement as HTMLElement | null)?.dataset.focusKey;
+  if (focused) returnFocusKey = focused;
+  foreground = '';
+  const scroll = app.querySelector('.hand-strip')?.scrollLeft ?? 0;
+  if (!game) app.innerHTML = startScreen();
+  else if (!shownRoll && game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished') app.innerHTML = handoffScreen();
+  else {
+    const perspective = game.mode === 'bot' ? 0 : viewer ?? game.active;
+    app.innerHTML = `${header(true)}<main class="match"><div class="match-layout">${turnPanel()}<div class="table-area">${playerBar(perspective === 0 ? 1 : 0)}${board()}${playerBar(perspective)}${hand()}</div>${commandPanel()}</div></main>${effectNotice ? `<p class="effect-notice" role="status">${escape(effectNotice)}</p>` : ''}`;
+  }
+  if (shownRoll || foreground || phaseNotice) {
+    document.querySelector('#reference-dialog')?.remove();
+    app.insertAdjacentHTML('beforeend', `<dialog id="decision-dialog" class="modal" aria-label="${shownRoll ? 'Tirada de dados' : phaseNotice ? 'Avance de fase' : 'Decisión del duelo'}"><div class="modal-box decision-sheet" tabindex="-1">${shownRoll ? rollScreen() : phaseNotice ? game?.phase === 'discard' ? '<p role="status">Limpieza completa.</p>' : '<p role="status">No tiene acciones disponibles. Avanzando a la siguiente fase…</p>' : foreground}</div></dialog>`);
+    const sheet = app.querySelector<HTMLDialogElement>('#decision-dialog')!;
+    sheet.addEventListener('cancel', event => event.preventDefault());
+    sheet.showModal();
+    (sheet.querySelector<HTMLElement>('[data-roll-next], [data-action], [data-attack-type]') ?? sheet.querySelector<HTMLElement>('.modal-box'))?.focus();
+  }
+  const handStrip = app.querySelector('.hand-strip');
+  if (handStrip) handStrip.scrollLeft = scroll;
+  if (!game && localSetup) app.querySelector<HTMLInputElement>('#south-name')?.focus();
+  if (shownRoll || foreground || phaseNotice) return;
+  else if (viewer === undefined && game?.mode === 'hotseat') app.querySelector<HTMLButtonElement>('[data-ready]')?.focus();
+  else if (returnFocusKey) app.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(returnFocusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function resetSelection(): void {
+  selectedCard = undefined; selectedUnit = undefined; castSource = undefined; attackType = undefined; attackTarget = undefined;
+}
+
+function start(mode: Game['mode']): void {
+  const playerNames: [string, string] = game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
+  cancelTimers();
+  document.querySelector('#reference-dialog')?.remove();
+  game = createGame(mode, Math.random, playerNames);
+  viewer = mode === 'bot' ? 0 : undefined;
+  message = ''; resetSelection();
+  initiativePresentation = true; rollQueue = [...(game.rolls ?? [])];
+  advanceRoll();
+}
+
+function cancelTimers(): void {
+  clearTimeout(botTimer); clearTimeout(rollTimer);
+  cancelBotWorker();
+  clearInterval(rollAnimation);
+  shownRoll = undefined; rollQueue = []; phaseNotice = false; cleanupNoticeComplete = false; effectNotice = '';
+}
+
+function cancelBotWorker(): void {
+  clearTimeout(workerTimer);
+  botWorker?.terminate();
+  botWorker = undefined;
+}
+
+function scheduleVeryHard(expectedGame: Game): void {
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./game/bots/very-hard.worker.ts', import.meta.url), { type: 'module' });
+    botWorker = worker;
+  } catch {
+    const action = chooseBotAction(expectedGame, 'hard', Math.random);
+    if (action && game === expectedGame) {
+      perform(action);
+      message = 'No se pudo completar esta decisión de Muy difícil; se utilizó Difícil para esta jugada.';
+      render();
+    }
+    return;
+  }
+  const finish = (response?: unknown) => {
+    if (botWorker !== worker || game !== expectedGame) return;
+    cancelBotWorker();
+    const candidate = response && typeof response === 'object' && 'action' in response ? response.action : undefined;
+    const action = candidate && typeof candidate === 'object'
+      ? legalActions(expectedGame).find(legal => Object.entries(legal).every(([key, value]) =>
+        JSON.stringify(value) === JSON.stringify((candidate as Record<string, unknown>)[key])))
+      : undefined;
+    if (action) { perform(action); return; }
+    const fallback = chooseBotAction(expectedGame, 'hard', Math.random);
+    if (fallback) {
+      perform(fallback);
+      message = 'No se pudo completar esta decisión de Muy difícil; se utilizó Difícil para esta jugada.';
+      render();
+    }
+  };
+  worker.onmessage = event => finish(event.data);
+  worker.onerror = () => finish();
+  worker.onmessageerror = () => finish();
+  workerTimer = setTimeout(() => finish(), 10000);
+  try { worker.postMessage(mediumObservation(expectedGame)); } catch { finish(); }
+}
+
+function advanceRoll(): void {
+  clearTimeout(rollTimer);
+  clearInterval(rollAnimation);
+  shownRoll = rollQueue.shift(); rollRevealed = false;
+  if (!shownRoll) { initiativePresentation = false; render(); scheduleBot(); return; }
+  const expectedGame = game;
+  const expectedRoll = shownRoll;
+  render();
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let frame = 0;
+    rollAnimation = setInterval(() => {
+      if (game !== expectedGame || shownRoll !== expectedRoll) return;
+      app.querySelectorAll('.rolling').forEach((face, index) => { face.innerHTML = dieFace((frame + index) % 6 + 1); });
+      frame++;
+    }, 100);
+  }
+  rollTimer = setTimeout(() => {
+    if (game !== expectedGame || shownRoll !== expectedRoll) return;
+    clearInterval(rollAnimation);
+    rollRevealed = true; render();
+  }, 2000);
+}
+
+function perform(action: Action): void {
+  if (!game || shownRoll) return;
+  clearTimeout(botTimer);
+  cancelBotWorker();
+  phaseNotice = false;
+  try {
+    const previousRolls = game.rolls?.length ?? 0;
+    game = applyAction(game, action);
+    if (game.phase !== 'discard') cleanupNoticeComplete = false;
+    effectNotice = action.type === 'effect' && action.effect ? `Efecto aplicado: ${effectNames[action.effect]}. ${effectHelp[action.effect]}` : '';
+    if (game.pending?.kind === 'opportunity') {
+      const forced = automaticAction(game);
+      if (forced) game = applyAction(game, forced);
+    }
+    viewer = nextViewer(game, viewer);
+    if (viewer === undefined) document.querySelector('#reference-dialog')?.remove();
+    message = ''; resetSelection();
+    rollQueue = game.rolls?.slice(previousRolls) ?? [];
+    if (rollQueue.length) { initiativePresentation = false; advanceRoll(); return; }
+  } catch (error) {
+    message = error instanceof Error ? error.message : 'No se pudo resolver la acción.';
+  }
+  render(); scheduleBot();
+}
+
+function scheduleBot(): void {
+  clearTimeout(botTimer);
+  if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'hotseat' && viewer === undefined)) return;
+  if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7 && !cleanupNoticeComplete) {
+    phaseNotice = true;
+    const expectedGame = game;
+    render();
+    botTimer = setTimeout(() => {
+      if (game !== expectedGame || shownRoll) return;
+      phaseNotice = false; cleanupNoticeComplete = true; render(); scheduleBot();
+    }, 1400);
+    return;
+  }
+  const choices = game.pending?.kind === 'effect' ? legalActions(game) : [];
+  const automatic = choices.length === 1 ? choices[0] : automaticAction(game);
+  const bot = game.mode === 'bot' && decisionOwner(game) === 1;
+  if (!automatic && !bot) return;
+  phaseNotice = automatic?.type === 'end';
+  if (phaseNotice) render();
+  const expectedGame = game;
+  botTimer = setTimeout(() => {
+    if (game !== expectedGame) return;
+    if (shownRoll) return;
+    if (!automatic && botDifficulty === 'very-hard') { scheduleVeryHard(game); return; }
+    const action = automatic ?? chooseBotAction(game, botDifficulty, Math.random);
+    if (action) perform(action);
+  }, phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
+}
+
+function dialog(title: string, contents: string): void {
+  document.querySelector('#reference-dialog')?.remove();
+  const sheet = document.createElement('dialog');
+  sheet.id = 'reference-dialog'; sheet.className = 'modal';
+  sheet.setAttribute('aria-labelledby', 'reference-title');
+  sheet.innerHTML = `<div class="modal-box reference-sheet"><form method="dialog"><button class="btn btn-sm btn-ghost close-dialog" aria-label="Cerrar">Cerrar</button></form><h2 id="reference-title">${escape(title)}</h2>${contents}</div><form method="dialog" class="modal-backdrop"><button aria-label="Cerrar ventana">Cerrar</button></form>`;
+  sheet.addEventListener('close', () => sheet.remove(), { once: true });
+  document.body.append(sheet); sheet.showModal();
+}
+
+function showRules(): void {
+  dialog('Reglas del duelo', `<p>Reglamento v04 · ambos empiezan con 5 cartas y roban 1 al inicio de su propio turno. La iniciativa compara los dados de ambos; un empate repite la tirada.</p>
+    <h3>Un turno, seis etapas</h3><ol><li>Recarga: +2 Materia, +2 Foco o +1 de cada uno.</li><li>Desguazar: puedes exiliar una criatura de Cuerpo del cementerio por 1 Materia.</li><li>Despliegue: criaturas en tu Vanguardia, hechizos inmediatos desde Retaguardia libre y equipo.</li><li>Maniobra: un movimiento por criatura. Recién invocadas esperan salvo Carga.</li><li>Combate: un ataque por criatura.</li><li>Limpieza: recursos máximo 5 cada uno, descarta hasta tener como máximo 7 cartas y finaliza el turno.</li></ol>
+    <p>Las etapas opcionales sin acciones legales avanzan automáticamente. Las elecciones obligatorias y las tiradas nunca se saltan.</p>
+    <h3>Bot aleatorio</h3><p>En Despliegue elige entre pasar y cada carta jugable; después elige una variante legal. En Desguazar y Maniobra elige entre pasar y cada acción legal. En Combate elige entre pasar y cada pareja de atacante y objetivo, y después el tipo de ataque. Recalcula las opciones tras cada acción: si gasta recursos, algunas cartas pueden dejar de ser jugables.</p>
+    <h3>Desguazar</h3><p>Antes de Despliegue, una vez por turno: elige una criatura de Cuerpo de tu cementerio, exíliala y gana 1 de Materia. No se desguazan cartas de la mano ni criaturas en el tablero.</p>
+    <h3>Dos formas de vencer</h3><p>Vida o Cordura a 0. Cuerpo llega hasta Retaguardia enemiga para atacar al Mago; Mente lo hace desde cualquier fila de su columna. Cualquier criatura del defensor en esa columna bloquea el ataque directo.</p>
+    <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
+    <h3>Movimiento y reacciones</h3><p>Solo pasos ortogonales. MOV2 puede doblar y atravesar aliados. Astral no provoca oportunidad, pero sí Hemorragia. Oportunidad: el defensor elige un enemigo habilitado; si solo hay uno se elige automáticamente. Un 3–6 causa 1 antes de moverse. Reencarnación: 1 Materia +1 Foco devuelve una Híbrida destruida a las últimas tres posiciones del mazo.</p>
+    <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento completo v04</a>`);
+}
+
+function showDeck(): void {
+  dialog('Mazo · catálogo de cartas', `<p>Ambos usan este mismo mazo fijo de 30 cartas: 12 de Cuerpo, 12 de Mente y 6 Híbridas. Se muestran los 11 tipos y sus copias, no el orden de los mazos ni las manos privadas.</p>${Object.values(CARDS).map(card => `<article class="reference-card ${card.family}"><p>${card.copies} copias por mazo</p>${cardReference(card)}</article>`).join('')}`);
+}
+
+app.addEventListener('input', event => {
+  if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('');
+});
+app.addEventListener('change', event => {
+  if (!(event.target instanceof HTMLSelectElement) || event.target.id !== 'bot-difficulty') return;
+  const select = event.target;
+  const level = BOT_DIFFICULTIES.find(item => item.id === select.value);
+  if (!level || select.selectedOptions[0]?.disabled) return;
+  botDifficulty = level.id;
+  app.querySelector('#bot-description')!.textContent = level.description;
+});
+app.addEventListener('submit', event => {
+  if (!(event.target instanceof HTMLFormElement)) return;
+  if (event.target.matches('[data-bot-setup]')) {
+    event.preventDefault();
+    const select = event.target.querySelector<HTMLSelectElement>('#bot-difficulty');
+    const level = BOT_DIFFICULTIES.find(item => item.id === select?.value);
+    if (!level || select?.selectedOptions[0]?.disabled) return;
+    botDifficulty = level.id;
+    botSetup = false;
+    start('bot');
+    return;
+  }
+  if (!event.target.matches('[data-local-setup]')) return;
+  event.preventDefault();
+  const inputs = [...event.target.querySelectorAll<HTMLInputElement>('input')];
+  for (const input of inputs) input.setCustomValidity(input.value.trim() ? '' : 'Escribe un nombre.');
+  if (event.target.reportValidity()) start('hotseat');
+});
+app.addEventListener('click', event => {
+  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone]');
+  if (!element) return;
+  event.preventDefault();
+  if ('start' in element.dataset) {
+    if (element.dataset.start === 'hotseat') { localSetup = true; render(); }
+    else { botSetup = true; render(); }
+    return;
+  }
+  if ('setupBack' in element.dataset || ('home' in element.dataset && !game)) { localSetup = false; botSetup = false; render(); return; }
+  if ('rules' in element.dataset) { showRules(); return; }
+  if ('deck' in element.dataset) { showDeck(); return; }
+  if ('infoCard' in element.dataset) {
+    const card = CARDS[element.dataset.infoCard as keyof typeof CARDS];
+    if (card) dialog(`Información · ${card.name}`, cardReference(card, game ? privateHandOwner(game, viewer) : undefined));
+    return;
+  }
+  if ('rollNext' in element.dataset && shownRoll && rollRevealed) { advanceRoll(); return; }
+  if ('ready' in element.dataset && game && !shownRoll) { viewer = decisionOwner(game); render(); scheduleBot(); return; }
+  if ('home' in element.dataset && !game) return;
+  if ('restart' in element.dataset && game) {
+    if (game.phase === 'finished' || window.confirm('¿Reiniciar la partida? Se perderá el duelo actual.')) start(game.mode);
+    return;
+  }
+  if (('exit' in element.dataset || 'home' in element.dataset) && game) {
+    if (game.phase !== 'finished' && !window.confirm('¿Volver al inicio? La partida no se guardará.')) return;
+    cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; viewer = undefined; localSetup = false; botSetup = false; resetSelection(); render(); return;
+  }
+  if (!game || shownRoll || (game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished')) return;
+  if ('cancelSelection' in element.dataset) { resetSelection(); render(); return; }
+  if ('zone' in element.dataset) {
+    const player = game.players[Number(element.dataset.zone) as Owner];
+    const zone = element.dataset.zoneKind === 'exile' ? 'exile' : 'grave';
+    dialog(`${zone === 'grave' ? 'Cementerio' : 'Exilio'} · ${player.name}`, publicZone(player[zone], card => cardFace(card, Number(element.dataset.zone) as Owner)));
+    return;
+  }
+  if (game.mode === 'bot' && decisionOwner(game) === 1) return;
+  if ('action' in element.dataset) {
+    const action = legalActions(game)[Number(element.dataset.action)];
+    if (phaseNotice || (game.phase === 'discard' && action?.type === 'end' && !cleanupNoticeComplete)) return;
+    if (action) perform(action); return;
+  }
+  if ('selectCard' in element.dataset) {
+    const uid = element.dataset.selectCard!;
+    if (privateHandOwner(game, viewer) === undefined) return;
+    resetSelection(); selectedCard = uid; render(); return;
+  }
+  if ('attackType' in element.dataset) { attackType = element.dataset.attackType as AttackType; render(); return; }
+  if ('cell' in element.dataset) {
+    const cell = Number(element.dataset.cell);
+    const candidates = selectionActions();
+    const card = game.players[decisionOwner(game)].hand.find(c => c.uid === selectedCard);
+    if (card && CARDS[card.id].kind === 'spell' && castSource === undefined && candidates.some(action => action.source === cell)) {
+      castSource = cell;
+      const resolved = selectionActions();
+      if (resolved.length === 1 && resolved[0].target === undefined) { perform(resolved[0]); return; }
+      render(); return;
+    }
+    const piece = game.units.find(unit => unit.cell === cell);
+    const matches = candidates.filter(action => action.cell === cell || (piece && (action.target === piece.card.uid || (action.type === 'opportunity' && action.unit === piece.card.uid))));
+    if (piece && matches.filter(action => action.type === 'attack').length > 1) { attackTarget = piece.card.uid; render(); return; }
+    const action = matches[0];
+    if (action) { perform(action); return; }
+    resetSelection(); selectedUnit = piece?.card.uid; render();
+  }
+});
+
+render();
