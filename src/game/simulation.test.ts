@@ -138,6 +138,27 @@ test('streak distributions count observed runs, including the current prefix, wi
   }
 });
 
+test('mirror streaks use one result per game without changing pooled win totals', () => {
+  const records = [record(0, 0), record(1, 1, 1), record(2, 0, 0, 'failed'), record(3, 0)];
+  for (const game of records) game.bots = ['easy', 'easy'];
+  const pooled = summarizeBot(records, 'easy', { opponent: 'easy' });
+  assert.equal(pooled.completed, 6);
+  assert.equal(pooled.wins, 3);
+  assert.equal(pooled.winRate, 0.5);
+  assert.equal(pooled.winStreaks.count, 0);
+  assert.equal(pooled.lossStreaks.count, 0);
+  assert.deepEqual(pooled.currentStreak, { kind: null, count: 0 });
+  const starters = summarizeBot(records, 'easy', { starts: true });
+  const responders = summarizeBot(records, 'easy', { starts: false });
+  assert.equal(starters.maxWinStreak, 2);
+  assert.deepEqual(starters.currentStreak, { kind: 'win', count: 1 });
+  assert.equal(responders.maxLossStreak, 2);
+  assert.deepEqual(responders.currentStreak, { kind: 'loss', count: 1 });
+  assert.equal(summarizeBot(records, 'easy', { side: 0 }).maxWinStreak, 1);
+  const rival = record(4, 0);
+  assert.deepEqual(summarizeBot([...records, rival], 'easy', { opponent: 'medium' }), summarizeBot([rival], 'easy', { opponent: 'medium' }));
+});
+
 test('action distributions use completed owner observations, own turns and mirror starter filters', () => {
   const one = record(0, 0);
   one.bots = ['easy', 'easy'];

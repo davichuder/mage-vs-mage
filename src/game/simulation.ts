@@ -96,6 +96,9 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
 export interface BotFilter { opponent?: BotDifficulty; side?: Owner; starts?: boolean }
 
 export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty, filter: BotFilter = {}) {
+  const pooledMirror = filter.side === undefined && filter.starts === undefined
+    && (filter.opponent === undefined || filter.opponent === bot)
+    && records.some(record => record.bots[0] === bot && record.bots[1] === bot);
   const metrics: Record<'turns' | 'health' | 'sanity' | 'summoned' | 'destroyed', number[]> = {
     turns: [], health: [], sanity: [], summoned: [], destroyed: [],
   };
@@ -127,11 +130,13 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
       const player = snapshot.players[owner];
       const won = snapshot.winner === owner;
       if (won) wins++; else losses++;
-      const kind = won ? 'win' : 'loss';
-      if (currentStreak.kind !== kind) closeStreak();
-      currentStreak = { kind, count: currentStreak.kind === kind ? currentStreak.count + 1 : 1 };
-      maxWinStreak = Math.max(maxWinStreak, won ? currentStreak.count : 0);
-      maxLossStreak = Math.max(maxLossStreak, !won ? currentStreak.count : 0);
+      if (!pooledMirror) {
+        const kind = won ? 'win' : 'loss';
+        if (currentStreak.kind !== kind) closeStreak();
+        currentStreak = { kind, count: currentStreak.kind === kind ? currentStreak.count + 1 : 1 };
+        maxWinStreak = Math.max(maxWinStreak, won ? currentStreak.count : 0);
+        maxLossStreak = Math.max(maxLossStreak, !won ? currentStreak.count : 0);
+      }
       metrics.turns.push(snapshot.turns);
       for (const key of ['health', 'sanity', 'summoned', 'destroyed'] as const) metrics[key].push(player[key]);
       if (player.cardActions) {

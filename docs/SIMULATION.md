@@ -12,6 +12,7 @@ Match statistics observe committed engine transitions; they never parse the loca
 - Life and sanity are the final values for each player. Individual match summaries contain concrete values, not cross-match distributions.
 - Batch distributions use completed matches only. Minimum, maximum, arithmetic mean, median, population standard deviation, and interquartile range (IQR) have their usual numeric units. Quartiles use linear interpolation at index `(n - 1) * p`. Empty samples show no estimate; one observation has zero deviation/IQR, not evidence of certainty.
 - For streak distributions, n counts observed runs and each length is measured in games. The current right-edge prefix is included once; incomplete games break a run without creating a win or loss.
+- Pooled mirror results have no streaks. The exact table splits unfiltered mirrors into starters and responders, so each streak uses only one outcome per game. Switching to a position or initiative filter keeps streaks within that selection.
 - Position (south/north) and initiative (started/responded) are separate dimensions. Initiative remains determined by the game's dice rules.
 
 ## Reproducible batches
