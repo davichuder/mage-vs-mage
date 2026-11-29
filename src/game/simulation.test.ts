@@ -159,6 +159,35 @@ test('mirror streaks use one result per game without changing pooled win totals'
   assert.deepEqual(summarizeBot([...records, rival], 'easy', { opponent: 'medium' }), summarizeBot([rival], 'easy', { opponent: 'medium' }));
 });
 
+test('pooled mirrors break runs without erasing other matchup streaks', () => {
+  const south = ['easy', 'medium'] as const;
+  const north = ['hard', 'easy'] as const;
+  const mirror = ['easy', 'easy'] as const;
+  const duel = (index: number, bots: Readonly<MatchRecord['bots']>, winner: 0 | 1): MatchRecord =>
+    ({ ...record(index, winner), bots: [...bots] });
+  const failed = { ...duel(2, mirror, 0), status: 'failed' as const, snapshot: undefined };
+  const completed = duel(5, mirror, 1);
+  const records = [
+    duel(0, south, 0), duel(1, north, 1), failed,
+    duel(3, north, 1), duel(4, south, 0), completed,
+    duel(6, south, 0), duel(7, north, 1), duel(8, north, 0), duel(9, south, 1),
+  ].reverse();
+  const summary = summarizeBot(records, 'easy');
+  assert.deepEqual([summary.completed, summary.wins, summary.losses, summary.failed], [10, 7, 3, 2]);
+  assert.deepEqual([summary.maxWinStreak, summary.maxLossStreak], [2, 2]);
+  assert.deepEqual([summary.winStreaks.count, summary.winStreaks.min, summary.winStreaks.max], [3, 2, 2]);
+  assert.deepEqual([summary.lossStreaks.count, summary.lossStreaks.max], [1, 2]);
+  assert.deepEqual(summary.currentStreak, { kind: 'loss', count: 2 });
+
+  for (const separator of [failed, completed]) {
+    assert.equal(summarizeBot(records.filter(game => game !== separator), 'easy').maxWinStreak, 4);
+    const trailing = summarizeBot([...records, { ...separator, index: 10 }], 'easy');
+    assert.deepEqual(trailing.currentStreak, { kind: null, count: 0 });
+    assert.deepEqual(trailing.winStreaks, summary.winStreaks);
+    assert.deepEqual(trailing.lossStreaks, summary.lossStreaks);
+  }
+});
+
 test('action distributions use completed owner observations, own turns and mirror starter filters', () => {
   const one = record(0, 0);
   one.bots = ['easy', 'easy'];

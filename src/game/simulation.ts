@@ -96,9 +96,8 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
 export interface BotFilter { opponent?: BotDifficulty; side?: Owner; starts?: boolean }
 
 export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty, filter: BotFilter = {}) {
-  const pooledMirror = filter.side === undefined && filter.starts === undefined
-    && (filter.opponent === undefined || filter.opponent === bot)
-    && records.some(record => record.bots[0] === bot && record.bots[1] === bot);
+  const poolsMirrors = filter.side === undefined && filter.starts === undefined
+    && (filter.opponent === undefined || filter.opponent === bot);
   const metrics: Record<'turns' | 'health' | 'sanity' | 'summoned' | 'destroyed', number[]> = {
     turns: [], health: [], sanity: [], summoned: [], destroyed: [],
   };
@@ -107,6 +106,7 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
   let currentStreak: { kind: 'win' | 'loss' | null; count: number } = { kind: null, count: 0 };
   const streaks: Record<'win' | 'loss', number[]> = { win: [], loss: [] };
   const closeStreak = () => { if (currentStreak.kind) streaks[currentStreak.kind].push(currentStreak.count); };
+  const breakStreak = () => { closeStreak(); currentStreak = { kind: null, count: 0 }; };
   const evolution: { game: number; winRate: number }[] = [];
   const actionKeys = ['spells', 'equipment', 'scraps', 'discards'] as const;
   const actionSamples = { spells: [] as number[], equipment: [] as number[], scraps: [] as number[], discards: [] as number[] };
@@ -114,6 +114,8 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
   const plays: Partial<Record<CardId, number>> = {};
   let observedActions = 0;
   for (const record of [...records].sort((a, b) => a.index - b.index)) {
+    const pooledMirror = poolsMirrors && record.bots[0] === bot && record.bots[1] === bot;
+    if (pooledMirror) breakStreak();
     for (const owner of [0, 1] as const) {
       if (record.bots[owner] !== bot || (filter.side !== undefined && filter.side !== owner)) continue;
       if (filter.opponent !== undefined && record.bots[1 - owner] !== filter.opponent) continue;
@@ -122,8 +124,7 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
         if (record.status === 'limited') limited++;
         else if (record.status === 'cancelled') cancelled++;
         else failed++;
-        closeStreak();
-        currentStreak = { kind: null, count: 0 };
+        breakStreak();
         continue;
       }
       const snapshot = record.snapshot;
