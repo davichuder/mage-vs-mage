@@ -1,0 +1,23 @@
+# Compare bots and inspect match statistics
+
+Match statistics observe committed engine transitions; they never parse the localized log or count speculative bot search states. The game rules, legal actions and information available to bots are unchanged.
+
+## Statistical definitions
+
+- A turn is one player's turn, as counted by the engine, not a pair of turns.
+- Summons count creature entries onto the board. Replaying a reincarnated creature is another summon; equipment and spells are not summons.
+- Own creatures destroyed count creature exits from the board, including destruction by effects and bleeding. They are not cards discarded or scrapped, and are not a claim about which player delivered the killing blow.
+- Spell casts and equipment plays count committed play actions, not damage or successful effects. Scrap and cleanup discard count their own committed actions, not plays. Card usage counts committed creature, spell and equipment plays by card ID, including a later replay of a reincarnated card; attaching equipment is one equipment play. Top-five lists rank total plays per kind, with ties ordered by card ID and the number of observed player-games as denominator. These counts do not establish card strength.
+- Action metrics describe counts per completed player-game and per 10 of that player's own turns. A player-game with zero own turns is excluded from the normalized distribution. If any transition was observed without its action, action counts are unavailable rather than assumed zero. Failed, limited and cancelled records remain available separately and do not contribute.
+- Life and sanity are the final values for each player. Individual match summaries contain concrete values, not cross-match distributions.
+- Batch distributions use completed matches only. Minimum, maximum, arithmetic mean, median, population standard deviation, and interquartile range (IQR) have their usual numeric units. Quartiles use linear interpolation at index `(n - 1) * p`. Empty samples show no estimate; one observation has zero deviation/IQR, not evidence of certainty.
+- For streak distributions, n counts observed runs and each length is measured in games. The current right-edge prefix is included once; incomplete games break a run without creating a win or loss.
+- Position (south/north) and initiative (started/responded) are separate dimensions. Initiative remains determined by the game's dice rules.
+
+## Reproducible batches
+
+Choose 30, 96 or 384 attempts per starter configuration. The ten unordered pairings include four mirrors and 16 starter configurations, totaling 480, 1,536 or 6,144 attempts. A distinct selected pair has twice the chosen number; a mirror has the chosen number. Failures consume attempts. Pairings are interleaved and opposing starters reuse a seed. The naturally rolled starting seat receives the requested starter policy; no initiative rolls are replaced. Game randomness and policy randomness use separate seeded streams; the same inputs reproduce the same policy/engine outcomes, not necessarily the same dice sequence after different choices.
+
+Win rates divide wins by completed observations in the selected bot/opponent/position/initiative filter. Failed, action-limited and cancelled games are displayed separately, never counted as draws or losses. Both bots observe a mirror matchup, so filter a position to obtain one observation per game in that case. Streaks follow scheduled game order within the selected filter and reset at a failure/interruption. Cumulative win-rate evolution excludes incomplete outcomes.
+
+Simulation calls the actual selected policy without the interactive Very Hard worker's Hard fallback. Each game is capped at 10,000 actions. Simulation yields between small action groups; the browser integration runs it off the main thread and retains partial results when stopped. Large Very Hard runs may be expensive: start with 30 before committing to 384. Results are local/in-memory, not a shared or persistent leaderboard.

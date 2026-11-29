@@ -1,0 +1,110 @@
+import { CARDS } from './cards.ts';
+import type { CardId } from './cards.ts';
+import { decisionOwner } from './engine.ts';
+import type { Action, Game, Owner } from './engine.ts';
+
+export interface CardActions {
+  spells: number;
+  equipment: number;
+  scraps: number;
+  discards: number;
+  plays: Partial<Record<CardId, number>>;
+}
+
+export interface MatchStats {
+  first: Owner;
+  actions: number;
+  summoned: [number, number];
+  destroyed: [number, number];
+  cardActions: [CardActions, CardActions];
+  actionsObserved: boolean;
+}
+
+export interface PlayerSnapshot {
+  name: string;
+  health: number;
+  sanity: number;
+  turns: number;
+  summoned: number;
+  destroyed: number;
+  cardActions?: CardActions;
+}
+
+export interface MatchSnapshot {
+  first: Owner;
+  winner?: Owner;
+  turns: number;
+  actions: number;
+  players: [PlayerSnapshot, PlayerSnapshot];
+}
+
+export function createMatchStats(game: Game): MatchStats {
+  const empty = (): CardActions => ({ spells: 0, equipment: 0, scraps: 0, discards: 0, plays: {} });
+  return { first: game.active, actions: 0, summoned: [0, 0], destroyed: [0, 0], cardActions: [empty(), empty()], actionsObserved: true };
+}
+
+// Observe committed transitions only, never speculative bot search states.
+export function trackTransition(stats: MatchStats, before: Game, after: Game, action?: Action): void {
+  const previous = new Set(before.units.map(unit => unit.card.uid));
+  const current = new Set(after.units.map(unit => unit.card.uid));
+  for (const unit of after.units) if (!previous.has(unit.card.uid)) stats.summoned[unit.owner]++;
+  for (const unit of before.units) if (!current.has(unit.card.uid)) stats.destroyed[unit.owner]++;
+  if (!action) stats.actionsObserved = false;
+  else {
+    const counters = stats.cardActions[decisionOwner(before)];
+    if (action.type === 'scrap') counters.scraps++;
+    if (action.type === 'discard') counters.discards++;
+    if (action.type === 'play') {
+      const card = before.players[decisionOwner(before)].hand.find(item => item.uid === action.card);
+      if (card) {
+        counters.plays[card.id] = (counters.plays[card.id] ?? 0) + 1;
+        if (CARDS[card.id].kind === 'spell') counters.spells++;
+        if (CARDS[card.id].kind === 'equipment') counters.equipment++;
+      } else stats.actionsObserved = false;
+    }
+  }
+  stats.actions++;
+}
+
+export function matchSnapshot(game: Game, stats: MatchStats): MatchSnapshot {
+  return {
+    first: stats.first, winner: game.winner, turns: game.turn, actions: stats.actions,
+    players: game.players.map((player, owner) => ({
+      name: player.name, health: player.health, sanity: player.sanity, turns: player.turns,
+      summoned: stats.summoned[owner], destroyed: stats.destroyed[owner],
+      ...(stats.actionsObserved ? { cardActions: structuredClone(stats.cardActions[owner]) } : {}),
+    })) as [PlayerSnapshot, PlayerSnapshot],
+  };
+}
+
+export interface Distribution {
+  count: number;
+  min: number | null;
+  max: number | null;
+  mean: number | null;
+  median: number | null;
+  std: number | null;
+  q1: number | null;
+  q3: number | null;
+  iqr: number | null;
+}
+
+/** Population deviation and linearly interpolated quantiles (index = (n - 1) * p). */
+export function describe(values: readonly number[]): Distribution {
+  if (values.some(value => !Number.isFinite(value))) throw new Error('Observations must be finite');
+  const sorted = [...values].sort((a, b) => a - b);
+  const count = sorted.length;
+  if (!count) return { count, min: null, max: null, mean: null, median: null, std: null, q1: null, q3: null, iqr: null };
+  const quantile = (p: number) => {
+    const index = (count - 1) * p;
+    const lower = Math.floor(index);
+    return sorted[lower] + (sorted[Math.ceil(index)] - sorted[lower]) * (index - lower);
+  };
+  const mean = sorted.reduce((sum, value) => sum + value, 0) / count;
+  const q1 = quantile(0.25), q3 = quantile(0.75);
+  return {
+    count, min: sorted[0], max: sorted[count - 1], mean, median: quantile(0.5),
+    std: Math.sqrt(sorted.reduce((sum, value) => sum + (value - mean) ** 2, 0) / count),
+    q1, q3, iqr: q3 - q1,
+  };
+}

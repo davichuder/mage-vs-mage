@@ -3,11 +3,15 @@ import { CARDS } from './game/cards.ts';
 import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
 import type { CardDefinition, AttackType } from './game/cards.ts';
-import { createGame, applyAction, legalActions, decisionOwner, unitById, coordinate, remainingRes, row } from './game/engine.ts';
+import { createGame, legalActions, decisionOwner, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
 import { automaticAction, privateHandOwner, nextViewer } from './game/session.ts';
 import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
+import { createMatchStats, matchSnapshot } from './game/statistics.ts';
+import type { MatchStats } from './game/statistics.ts';
+import { botForDecision, visibleHand, commitTransition, mayAdvance, botBusyInstruction, fallbackMessages } from './game/spectator.ts';
+import { updateSpectatorView } from './game/spectator-controls.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const rulebook = new URL('../docs/Mage_vs_Mage_GDD_MVP_local_v04.docx', import.meta.url).href;
@@ -26,9 +30,17 @@ let shownRoll: Roll | undefined;
 let rollRevealed = false;
 let initiativePresentation = false;
 let message = '';
+let fallbackNotice = '';
 let localSetup = false;
 let botSetup = false;
 let botDifficulty: BotDifficulty = BOT_DIFFICULTIES[0].id;
+let spectatorSetup = false;
+let spectator = false;
+let spectatorBots: [BotDifficulty, BotDifficulty] = [BOT_DIFFICULTIES[0].id, BOT_DIFFICULTIES[0].id];
+let spectatorPaused = false;
+let spectatorStep = false;
+let spectatorDelay = 500;
+let stats: MatchStats | undefined;
 let phaseNotice = false;
 let cleanupNoticeComplete = false;
 let effectNotice = '';
@@ -118,11 +130,12 @@ function header(inMatch = false): string {
 
 function startScreen(): string {
   if (localSetup) return `${header()}<main class="handoff-screen"><h1>¿Quiénes juegan?</h1><p>Ambos nombres son obligatorios.</p><form class="player-setup" data-local-setup><label>Jugador del Sur · azul<input class="input" id="south-name" required maxlength="30" autocomplete="off"></label><label>Jugador del Norte · rojo<input class="input" id="north-name" required maxlength="30" autocomplete="off"></label><button class="btn btn-primary" type="submit">Comenzar duelo</button><button class="btn" type="button" data-setup-back>Volver</button></form></main>`;
+  if (spectatorSetup) return `${header()}<main class="handoff-screen"><h1>Duelo de bots</h1><form class="player-setup" data-spectator-setup>${([0, 1] as const).map(owner => `<label>Bot del ${owner === 0 ? 'Sur' : 'Norte'}<select class="select" name="bot-${owner}">${BOT_DIFFICULTIES.map(level => `<option value="${escape(level.id)}" ${level.id === spectatorBots[owner] ? 'selected' : ''}>${escape(level.label)}</option>`).join('')}</select></label>`).join('')}<button class="btn btn-primary" type="submit">Observar duelo</button><button class="btn" type="button" data-setup-back>Volver</button></form></main>`;
   if (botSetup) return `${header()}<main class="handoff-screen"><h1>Elige la dificultad</h1><form class="player-setup" data-bot-setup><label for="bot-difficulty">Dificultad</label><select class="select" id="bot-difficulty" name="difficulty" aria-describedby="bot-description">${BOT_DIFFICULTIES.map(level => `<option value="${escape(level.id)}" ${level.id === botDifficulty ? 'selected' : ''}>${escape(level.label)}</option>`).join('')}</select><p id="bot-description">${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)}</p><button class="btn btn-primary" type="submit">Comenzar duelo</button><button class="btn" type="button" data-setup-back>Volver</button></form></main>`;
   return `${header()}<main class="welcome"><section class="welcome-copy">
     <p class="edition">Un duelo táctico cartesiano</p><h1>La batalla también<br>ocurre <em>dentro.</em></h1>
     <p class="welcome-description">Protege tu cuerpo. Conserva la cordura.<br>Conquista un tablero donde la fuerza y el pensamiento siguen reglas distintas.</p>
-    <div class="start-actions"><button class="btn btn-primary" data-start="bot">Jugar contra el bot <span aria-hidden="true">◇</span></button><button class="btn" data-start="hotseat">Dos jugadores · misma pantalla</button></div>
+    <div class="start-actions"><button class="btn btn-primary" data-start="bot">Jugar contra el bot <span aria-hidden="true">◇</span></button><button class="btn" data-start="hotseat">Dos jugadores · misma pantalla</button><button class="btn" data-start="spectator">Observar bots</button><a class="btn" href="/lab.html">Laboratorio de bots</a></div>
     <p class="start-note">${escape(BOT_DIFFICULTIES[0].description)}<br>Sin cuentas, conexión a servicios ni guardado de partidas.</p>
     <div class="welcome-facts"><span><b>30</b> cartas por Mago</span><span><b>24</b> casillas de combate</span><span><b>2</b> formas de vencer</span></div></section>
     <section class="welcome-table" aria-label="Representación del tablero y las dos fuerzas"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="preview-board">${Array.from({ length: 24 }, (_, i) => `<div class="preview-cell ${(row(i) + i % 6) % 2 ? 'dark' : ''}">${i === 8 ? pieceGlyph(CARDS.C01) : i === 15 ? pieceGlyph(CARDS.M02) : i === 20 ? pieceGlyph(CARDS.H01) : ''}</div>`).join('')}</div><div class="force-label body-label"><span class="matter-dot">Materia</span><strong>Res extensa</strong></div><div class="force-label mind-label"><span class="focus-dot">Foco</span><strong>Res cogitans</strong></div><p class="table-caption">Agota la Vida <span>o</span> la Cordura del rival.</p></section></main>
@@ -139,7 +152,7 @@ function playerBar(owner: Owner): string {
 }
 
 function currentActions(): Action[] {
-  if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'bot' && decisionOwner(game) === 1)) return [];
+  if (!game || spectator || shownRoll || game.phase === 'finished' || (game.mode === 'bot' && decisionOwner(game) === 1)) return [];
   return legalActions(game);
 }
 
@@ -187,7 +200,7 @@ function board(): string {
 }
 
 function hand(): string {
-  const owner = privateHandOwner(game!, viewer);
+  const owner = visibleHand(game!, viewer, spectator);
   if (owner === undefined) return '<section class="hand-panel"><p>Mano oculta</p></section>';
   const player = game!.players[owner];
   const canAct = decisionOwner(game!) === owner && !game!.pending && ['deploy', 'discard'].includes(game!.phase);
@@ -231,13 +244,14 @@ function commandPanel(): string {
   const state = game!;
   const owner = decisionOwner(state);
   const player = state.players[owner];
-  const busy = state.mode === 'bot' && owner === 1 && state.phase !== 'finished';
+  const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
   const actions = currentActions();
   let content = '';
   if (state.phase === 'finished') {
-    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><button class="btn btn-primary" data-restart>Nueva partida</button></div>`;
+    const result = matchSnapshot(state, stats!);
+    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><p>Turnos: ${result.turns} · Comenzó: ${escape(result.players[result.first].name)}</p>${result.players.map(player => `<section><h3>${escape(player.name)}</h3><p>Vida: ${player.health} · Cordura: ${player.sanity}<br>Invocadas: ${player.summoned} · Criaturas propias destruidas: ${player.destroyed}</p></section>`).join('')}<button class="btn btn-primary" data-restart>Nueva partida</button></div>`;
   } else if (busy) {
-    content = `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
+    content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label>Velocidad <select class="select" data-spectator-speed><option value="1200" ${spectatorDelay === 1200 ? 'selected' : ''}>Lenta</option><option value="500" ${spectatorDelay === 500 ? 'selected' : ''}>Normal</option><option value="50" ${spectatorDelay === 50 ? 'selected' : ''}>Rápida</option></select></label></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
   } else if (state.pending?.kind === 'opportunity') {
     content = `<h2>Golpe de oportunidad</h2><p>${escape(player.name)}, elige quién intenta detener el movimiento. Impacta con 3–6 y causa 1 de daño.</p>${actions.map(action => actionButton(action, describeAction(action))).join('')}`;
   } else if (state.pending?.kind === 'effect') {
@@ -282,7 +296,8 @@ function commandPanel(): string {
     content = '<p>Resuelve la elección en primer plano para continuar.</p>';
   }
   const roll = state.lastRoll;
-  return `<aside class="sidebar ${state.phase === 'recharge' && !state.pending ? 'recharge-active' : ''}"><section class="command-panel" aria-label="Acciones disponibles">${message ? `<p class="error-message" role="alert">${escape(message)}</p>` : ''}${content}</section><section class="dice-panel" aria-label="Última tirada"><div><span>Última tirada</span><p>${escape(roll?.label ?? 'Sin tiradas')}</p></div><div class="dice">${roll ? dice(roll, true) : '—'}</div></section><section class="chronicle"><div class="section-heading"><h2>Crónica del duelo</h2><span>Pública</span></div><ol aria-live="polite" aria-relevant="additions">${state.log.slice(-35).reverse().map(entry => `<li>${entry.die ? `<span class="log-die">${entry.die}</span>` : ''}${escape(entry.text)}</li>`).join('')}</ol></section></aside>`;
+  const notices = `${message ? `<p class="error-message" role="alert">${escape(message)}</p>` : ''}${fallbackNotice ? `<p class="error-message" role="status">${escape(fallbackNotice)}</p>` : ''}`;
+  return `<aside class="sidebar ${state.phase === 'recharge' && !state.pending ? 'recharge-active' : ''}"><section class="command-panel" aria-label="Acciones disponibles">${spectator && busy ? `<div data-spectator-notices>${notices}</div>` : notices}${content}</section><section class="dice-panel" aria-label="Última tirada"><div><span>Última tirada</span><p>${escape(roll?.label ?? 'Sin tiradas')}</p></div><div class="dice">${roll ? dice(roll, true) : '—'}</div></section><section class="chronicle"><div class="section-heading"><h2>Crónica del duelo</h2><span>Pública</span></div><ol aria-live="polite" aria-relevant="additions">${state.log.slice(-35).reverse().map(entry => `<li>${entry.die ? `<span class="log-die">${entry.die}</span>` : ''}${escape(entry.text)}</li>`).join('')}</ol></section></aside>`;
 }
 
 function dice(roll: Roll, revealed: boolean): string {
@@ -311,9 +326,9 @@ function turnPanel(): string {
   const owner = decisionOwner(state);
   const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete y después finaliza el turno.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
   const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
-  const busy = state.mode === 'bot' && owner === 1 && state.phase !== 'finished';
+  const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
   const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard'] as const;
-  return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? 'Elige entre las opciones legales disponibles. Puedes consultar el mazo o el reglamento mientras esperas.' : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;
+  return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;
 }
 
 function handoffScreen(): string {
@@ -329,7 +344,13 @@ function render(): void {
   else if (!shownRoll && game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished') app.innerHTML = handoffScreen();
   else {
     const perspective = game.mode === 'bot' ? 0 : viewer ?? game.active;
-    app.innerHTML = `${header(true)}<main class="match"><div class="match-layout">${turnPanel()}<div class="table-area">${playerBar(perspective === 0 ? 1 : 0)}${board()}${playerBar(perspective)}${hand()}</div>${commandPanel()}</div></main>${effectNotice ? `<p class="effect-notice" role="status">${escape(effectNotice)}</p>` : ''}`;
+    const effect = effectNotice ? `<p class="effect-notice" role="status">${escape(effectNotice)}</p>` : '';
+    const html = `${header(true)}<main class="match"><div class="match-layout">${turnPanel()}<div class="table-area">${playerBar(perspective === 0 ? 1 : 0)}${board()}${playerBar(perspective)}${hand()}</div>${commandPanel()}</div></main>${spectator && game.phase !== 'finished' ? `<div data-spectator-effect>${effect}</div>` : effect}`;
+    if (spectator && game.phase !== 'finished' && app.querySelector('[data-spectator-speed]')) {
+      const next = document.createElement('template');
+      next.innerHTML = html;
+      if (!updateSpectatorView(app, next.content)) app.innerHTML = html;
+    } else app.innerHTML = html;
   }
   if (shownRoll || foreground || phaseNotice) {
     document.querySelector('#reference-dialog')?.remove();
@@ -344,7 +365,7 @@ function render(): void {
   if (!game && localSetup) app.querySelector<HTMLInputElement>('#south-name')?.focus();
   if (shownRoll || foreground || phaseNotice) return;
   else if (viewer === undefined && game?.mode === 'hotseat') app.querySelector<HTMLButtonElement>('[data-ready]')?.focus();
-  else if (returnFocusKey) app.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(returnFocusKey)}"]`)?.focus({ preventScroll: true });
+  else if (!spectator && returnFocusKey) app.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(returnFocusKey)}"]`)?.focus({ preventScroll: true });
 }
 
 function resetSelection(): void {
@@ -352,12 +373,15 @@ function resetSelection(): void {
 }
 
 function start(mode: Game['mode']): void {
-  const playerNames: [string, string] = game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
+  const playerNames: [string, string] = spectator ? spectatorBots.map((id, owner) => `Bot ${owner === 0 ? 'Sur' : 'Norte'} · ${BOT_DIFFICULTIES.find(level => level.id === id)!.label}`) as [string, string] : game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
   cancelTimers();
   document.querySelector('#reference-dialog')?.remove();
   game = createGame(mode, Math.random, playerNames);
+  stats = createMatchStats(game);
+  spectatorPaused = false; spectatorStep = false;
   viewer = mode === 'bot' ? 0 : undefined;
-  message = ''; resetSelection();
+  message = ''; fallbackNotice = ''; resetSelection();
+  if (spectator) { render(); scheduleBot(); return; }
   initiativePresentation = true; rollQueue = [...(game.rolls ?? [])];
   advanceRoll();
 }
@@ -384,7 +408,7 @@ function scheduleVeryHard(expectedGame: Game): void {
     const action = chooseBotAction(expectedGame, 'hard', Math.random);
     if (action && game === expectedGame) {
       perform(action);
-      message = 'No se pudo completar esta decisión de Muy difícil; se utilizó Difícil para esta jugada.';
+      ({ message, fallbackNotice } = fallbackMessages(spectator));
       render();
     }
     return;
@@ -401,7 +425,7 @@ function scheduleVeryHard(expectedGame: Game): void {
     const fallback = chooseBotAction(expectedGame, 'hard', Math.random);
     if (fallback) {
       perform(fallback);
-      message = 'No se pudo completar esta decisión de Muy difícil; se utilizó Difícil para esta jugada.';
+      ({ message, fallbackNotice } = fallbackMessages(spectator));
       render();
     }
   };
@@ -442,18 +466,19 @@ function perform(action: Action): void {
   phaseNotice = false;
   try {
     const previousRolls = game.rolls?.length ?? 0;
-    game = applyAction(game, action);
+    game = commitTransition(game, action, stats!);
+    if (spectator) spectatorStep = false;
     if (game.phase !== 'discard') cleanupNoticeComplete = false;
     effectNotice = action.type === 'effect' && action.effect ? `Efecto aplicado: ${effectNames[action.effect]}. ${effectHelp[action.effect]}` : '';
-    if (game.pending?.kind === 'opportunity') {
+    if (!spectator && game.pending?.kind === 'opportunity') {
       const forced = automaticAction(game);
-      if (forced) game = applyAction(game, forced);
+      if (forced) game = commitTransition(game, forced, stats!);
     }
     viewer = nextViewer(game, viewer);
     if (viewer === undefined) document.querySelector('#reference-dialog')?.remove();
     message = ''; resetSelection();
     rollQueue = game.rolls?.slice(previousRolls) ?? [];
-    if (rollQueue.length) { initiativePresentation = false; advanceRoll(); return; }
+    if (rollQueue.length && !spectator) { initiativePresentation = false; advanceRoll(); return; }
   } catch (error) {
     message = error instanceof Error ? error.message : 'No se pudo resolver la acción.';
   }
@@ -463,7 +488,8 @@ function perform(action: Action): void {
 function scheduleBot(): void {
   clearTimeout(botTimer);
   if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'hotseat' && viewer === undefined)) return;
-  if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7 && !cleanupNoticeComplete) {
+  if (!mayAdvance(spectator, spectatorPaused, spectatorStep)) return;
+  if (!spectator && !game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7 && !cleanupNoticeComplete) {
     phaseNotice = true;
     const expectedGame = game;
     render();
@@ -475,18 +501,18 @@ function scheduleBot(): void {
   }
   const choices = game.pending?.kind === 'effect' ? legalActions(game) : [];
   const automatic = choices.length === 1 ? choices[0] : automaticAction(game);
-  const bot = game.mode === 'bot' && decisionOwner(game) === 1;
-  if (!automatic && !bot) return;
-  phaseNotice = automatic?.type === 'end';
+  const difficulty = botForDecision(game, spectator ? spectatorBots : [botDifficulty, botDifficulty], spectator);
+  if (!automatic && !difficulty) return;
+  phaseNotice = !spectator && automatic?.type === 'end';
   if (phaseNotice) render();
   const expectedGame = game;
   botTimer = setTimeout(() => {
-    if (game !== expectedGame) return;
+    if (game !== expectedGame || !mayAdvance(spectator, spectatorPaused, spectatorStep)) return;
     if (shownRoll) return;
-    if (!automatic && botDifficulty === 'very-hard') { scheduleVeryHard(game); return; }
-    const action = automatic ?? chooseBotAction(game, botDifficulty, Math.random);
+    if (!automatic && difficulty === 'very-hard') { scheduleVeryHard(game); return; }
+    const action = automatic ?? chooseBotAction(game, difficulty!, Math.random);
     if (action) perform(action);
-  }, phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
+  }, spectator ? spectatorDelay : phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
 }
 
 function dialog(title: string, contents: string): void {
@@ -519,6 +545,11 @@ app.addEventListener('input', event => {
   if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('');
 });
 app.addEventListener('change', event => {
+  if (event.target instanceof HTMLSelectElement && event.target.matches('[data-spectator-speed]')) {
+    const speed = Number(event.target.value);
+    if ([50, 500, 1200].includes(speed)) spectatorDelay = speed;
+    return;
+  }
   if (!(event.target instanceof HTMLSelectElement) || event.target.id !== 'bot-difficulty') return;
   const select = event.target;
   const level = BOT_DIFFICULTIES.find(item => item.id === select.value);
@@ -528,6 +559,16 @@ app.addEventListener('change', event => {
 });
 app.addEventListener('submit', event => {
   if (!(event.target instanceof HTMLFormElement)) return;
+  if (event.target.matches('[data-spectator-setup]')) {
+    event.preventDefault();
+    const form = event.target;
+    const choices = ([0, 1] as const).map(owner => BOT_DIFFICULTIES.find(level => level.id === form.querySelector<HTMLSelectElement>(`[name="bot-${owner}"]`)?.value)?.id);
+    if (!choices[0] || !choices[1]) return;
+    spectatorBots = [choices[0], choices[1]];
+    spectatorSetup = false; spectator = true;
+    start('bot');
+    return;
+  }
   if (event.target.matches('[data-bot-setup]')) {
     event.preventDefault();
     const select = event.target.querySelector<HTMLSelectElement>('#bot-difficulty');
@@ -545,15 +586,16 @@ app.addEventListener('submit', event => {
   if (event.target.reportValidity()) start('hotseat');
 });
 app.addEventListener('click', event => {
-  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone]');
+  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-pause],[data-spectator-step]');
   if (!element) return;
   event.preventDefault();
   if ('start' in element.dataset) {
-    if (element.dataset.start === 'hotseat') { localSetup = true; render(); }
+    if (element.dataset.start === 'spectator') { spectatorSetup = true; render(); }
+    else if (element.dataset.start === 'hotseat') { localSetup = true; render(); }
     else { botSetup = true; render(); }
     return;
   }
-  if ('setupBack' in element.dataset || ('home' in element.dataset && !game)) { localSetup = false; botSetup = false; render(); return; }
+  if ('setupBack' in element.dataset || ('home' in element.dataset && !game)) { localSetup = false; botSetup = false; spectatorSetup = false; render(); return; }
   if ('rules' in element.dataset) { showRules(); return; }
   if ('deck' in element.dataset) { showDeck(); return; }
   if ('infoCard' in element.dataset) {
@@ -570,7 +612,14 @@ app.addEventListener('click', event => {
   }
   if (('exit' in element.dataset || 'home' in element.dataset) && game) {
     if (game.phase !== 'finished' && !window.confirm('¿Volver al inicio? La partida no se guardará.')) return;
-    cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; viewer = undefined; localSetup = false; botSetup = false; resetSelection(); render(); return;
+    cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render(); return;
+  }
+  if (spectator && 'spectatorPause' in element.dataset) {
+    spectatorPaused = !spectatorPaused; spectatorStep = false;
+    clearTimeout(botTimer); cancelBotWorker(); render(); scheduleBot(); return;
+  }
+  if (spectator && 'spectatorStep' in element.dataset && spectatorPaused && !spectatorStep) {
+    spectatorStep = true; render(); scheduleBot(); return;
   }
   if (!game || shownRoll || (game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished')) return;
   if ('cancelSelection' in element.dataset) { resetSelection(); render(); return; }
@@ -580,6 +629,7 @@ app.addEventListener('click', event => {
     dialog(`${zone === 'grave' ? 'Cementerio' : 'Exilio'} · ${player.name}`, publicZone(player[zone], card => cardFace(card, Number(element.dataset.zone) as Owner)));
     return;
   }
+  if (spectator) return;
   if (game.mode === 'bot' && decisionOwner(game) === 1) return;
   if ('action' in element.dataset) {
     const action = legalActions(game)[Number(element.dataset.action)];
