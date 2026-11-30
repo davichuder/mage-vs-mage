@@ -54,7 +54,7 @@ let returnFocusKey: string | undefined;
 
 const names = { body: 'Cuerpo', mind: 'Mente', hybrid: 'Híbrida' };
 const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', finished: 'Partida terminada' };
-const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación' };
+const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora' };
 const effectHelp: Record<Effect, string> = {
   push: 'Desplaza una casilla hacia la Retaguardia de su dueño. No provoca oportunidad.',
   bleed: 'Su próximo movimiento voluntario en su próximo turno causa 1 de daño, incluso Astral. No se acumula.',
@@ -64,6 +64,8 @@ const effectHelp: Record<Effect, string> = {
   delirium: 'Pierde 2 de Cordura al inicio de sus próximos dos turnos. Reaplicarlo renueva, no acumula.',
   anchor: 'Impide el movimiento Astral durante la próxima Maniobra; Astral innato pasa a MOV 1.',
   overstimulate: 'Aumenta en 1 el MOV normal durante la próxima Maniobra propia.',
+  bloodlust: 'Suma 1 al primer ataque ordinario del próximo turno propio; no se acumula.',
+  'purifying-flame': 'Con al menos 3 RES, paga 2 RES y recupera 1 al inicio de los próximos tres turnos propios, hasta su máximo, antes de Delirio y de robar. No se acumula. Ejemplo: activa con 3 RES y queda con 1; al inicio de su próximo turno sube a 2 antes de Delirio y de robar. Si después recibe 2 de daño, se destruye inmediatamente; una curación pendiente no la salva.',
 };
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -83,6 +85,8 @@ function cost(card: CardDefinition): string {
 
 function icon(kind: 'attack' | 'move' | 'blocked' | 'heart' | 'sword' | 'brain' | Effect): string {
   if (kind === 'anchor' || kind === 'overstimulate') kind = 'move';
+  if (kind === 'bloodlust') kind = 'sword';
+  if (kind === 'purifying-flame') kind = 'heart';
   const paths = {
     attack: '<path d="m4 3 7 7-3 3-7-7V3h3Zm16 0-7 7 3 3 7-7V3h-3ZM4 20l5-5m6 0 5 5M3 15l6 6m6 0 6-6"/>',
     move: '<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',
@@ -118,7 +122,7 @@ function cardEffects(card: CardDefinition): string {
 
 function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
   if (card.kind !== 'creature') return pieceGlyph(card);
-  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}` : '';
+  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}` : '';
   return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit?.equipment ? '<span class="equipped-mark" title="Equipamiento Fantasmal">◇</span>' : ''}${statuses ? `<span class="unit-status">${statuses}</span>` : ''}</span>`;
 }
 
@@ -573,7 +577,7 @@ function showRules(): void {
     <h3>Bot aleatorio</h3><p>En Despliegue elige entre pasar y cada carta jugable; después elige una variante legal. En Desguazar y Maniobra elige entre pasar y cada acción legal. En Combate elige entre pasar y cada pareja de atacante y objetivo, y después el tipo de ataque. Recalcula las opciones tras cada acción: si gasta recursos, algunas cartas pueden dejar de ser jugables.</p>
     <h3>Desguazar</h3><p>Antes de Despliegue, una vez por turno: elige una criatura de Cuerpo de tu cementerio, exíliala y gana 1 de Materia. No se desguazan cartas de la mano ni criaturas en el tablero.</p>
     <h3>Dos formas de vencer</h3><p>Vida o Cordura a 0. Cuerpo llega hasta Retaguardia enemiga para atacar al Mago; Mente lo hace desde cualquier fila de su columna. Cualquier criatura del defensor en esa columna bloquea el ataque directo.</p>
-    <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
+    <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido para criaturas originales; las criaturas con efecto impreso lo activan con 4–5. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
     <h3>Movimiento y reacciones</h3><p>Solo pasos ortogonales. MOV2 puede doblar y atravesar aliados. Astral no provoca oportunidad, pero sí Hemorragia. Oportunidad: el defensor elige un enemigo habilitado; si solo hay uno se elige automáticamente. Un 3–6 causa 1 antes de moverse. Reencarnación: 1 Materia +1 Foco devuelve una Híbrida destruida a las últimas tres posiciones del mazo.</p>
     <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento completo v04</a>`);
 }

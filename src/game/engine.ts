@@ -4,7 +4,7 @@ import type { AttackType, CardId, CardInstance } from './cards.ts';
 export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
 export type Rng = () => number;
-export type Effect = 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'anchor' | 'overstimulate';
+export type Effect = 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame';
 
 export interface Player {
   name: string;
@@ -33,7 +33,7 @@ export interface Unit {
   stunUntil?: number;
   bleedOn?: number;
   equipment?: CardInstance;
-  printed?: Partial<Record<'anchor' | 'overstimulate', number>>;
+  printed?: Partial<Record<'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame', number>>;
 }
 
 export type Pending =
@@ -199,6 +199,11 @@ function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>
   const target = unitById(game, pending.target);
   if (pending.printedEffect === 'anchor') return target && target.owner !== pending.owner ? ['anchor'] : [];
   if (pending.printedEffect === 'overstimulate') return unitById(game, pending.attacker) ? ['overstimulate'] : [];
+  if (pending.printedEffect === 'bloodlust') return unitById(game, pending.attacker) ? ['bloodlust'] : [];
+  if (pending.printedEffect === 'purifying-flame') {
+    const attacker = unitById(game, pending.attacker);
+    return attacker && remainingRes(attacker) >= 3 && attacker.printed?.['purifying-flame'] === undefined ? ['purifying-flame'] : [];
+  }
   const eligible = (choices: Effect[]) => pending.printedEffect ? choices.filter(effect => effect === pending.printedEffect) : choices;
   if (pending.attackType === 'physical') {
     if (!target) return [];
@@ -312,7 +317,15 @@ function beginTurn(game: Game, rng: Rng): void {
   player.scrapped = false;
   game.turn++;
   game.phase = 'recharge';
-  for (const unit of game.units.filter(unit => unit.owner === game.active)) { unit.moved = false; unit.attacked = false; }
+  for (const unit of game.units.filter(unit => unit.owner === game.active)) {
+    unit.moved = false; unit.attacked = false;
+    if (unit.printed?.['purifying-flame']) {
+      const healed = unit.damage > 0;
+      unit.damage = Math.max(0, unit.damage - 1);
+      if (!--unit.printed['purifying-flame']) delete unit.printed['purifying-flame'];
+      if (healed) game.log.push({ text: `${CARDS[unit.card.id].name} recupera 1 RES por Llama purificadora.` });
+    }
+  }
   game.log.push({ text: `Turno ${game.turn}: ${player.name}.` });
   if (player.delirium > 0) {
     player.delirium--;
@@ -342,7 +355,7 @@ function cleanup(game: Game): void {
     if (unit.stunUntil !== undefined && unit.stunUntil <= player.turns) delete unit.stunUntil;
     if (unit.bleedOn !== undefined && unit.bleedOn <= player.turns) delete unit.bleedOn;
     if (unit.printed) {
-      for (const effect of ['anchor', 'overstimulate'] as const) if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
+      for (const effect of ['anchor', 'overstimulate', 'bloodlust'] as const) if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
       if (!Object.keys(unit.printed).length) delete unit.printed;
     }
   }
@@ -436,7 +449,8 @@ function attack(game: Game, action: Action, rng: Rng): void {
   attacker.attacked = true;
   const card = CARDS[attacker.card.id];
   const result = die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng);
-  const amount = card.atk! + (result === 6 && action.attackType === 'physical' ? 2 : 0);
+  const amount = card.atk! + Number(attacker.printed?.bloodlust !== undefined) + (result === 6 && action.attackType === 'physical' ? 2 : 0);
+  if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const target = unitById(game, action.target);
   if (target) damageUnit(game, target, amount);
   else {
@@ -450,7 +464,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
     const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
-    if (target && !unitById(game, target.card.uid) && card.attackEffect !== 'overstimulate') return;
+    if (target && !unitById(game, target.card.uid) && !['overstimulate', 'bloodlust', 'purifying-flame'].includes(card.attackEffect ?? '')) return;
     if (effectChoices(game, effect).length) game.pending = effect;
   }
 }
@@ -460,9 +474,10 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
   const target = unitById(game, pending.target);
   game.pending = undefined;
   if (effect === 'anchor' && target) (target.printed ??= {}).anchor = game.players[target.owner].turns + 1;
-  if (effect === 'overstimulate') {
+  if (effect === 'overstimulate' || effect === 'bloodlust' || effect === 'purifying-flame') {
     const attacker = unitById(game, pending.attacker)!;
-    (attacker.printed ??= {}).overstimulate = game.players[attacker.owner].turns + 1;
+    if (effect === 'purifying-flame') { attacker.damage += 2; (attacker.printed ??= {})[effect] = 3; }
+    else (attacker.printed ??= {})[effect] = game.players[attacker.owner].turns + 1;
   }
   if (target) {
     if (effect === 'push') target.cell += target.owner === 0 ? -6 : 6;
@@ -473,7 +488,7 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
     if (effect === 'amnesia') discardRandom(game, other(pending.owner), false, rng);
     if (effect === 'delirium') game.players[other(pending.owner)].delirium = 2;
   }
-  const names = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación' };
+  const names = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora' };
   game.log.push({ text: `${names[effect]} aplicado.` });
 }
 

@@ -45,11 +45,13 @@ const knownCard = ({ uid, id }: CardInstance): CardInstance => ({ uid, id });
 
 function publicMovementTimers(state: Unit['printed']): { printed?: Unit['printed'] } {
   if (!state) return {};
-  const { anchor, overstimulate } = state;
-  if (typeof anchor !== 'number' && typeof overstimulate !== 'number') return {};
+  const { anchor, overstimulate, bloodlust, 'purifying-flame': flame } = state;
+  if (typeof anchor !== 'number' && typeof overstimulate !== 'number' && !(typeof bloodlust === 'number' && bloodlust > 0) && !(typeof flame === 'number' && flame > 0)) return {};
   return { printed: {
     ...(typeof anchor === 'number' ? { anchor } : {}),
     ...(typeof overstimulate === 'number' ? { overstimulate } : {}),
+    ...(typeof bloodlust === 'number' && bloodlust > 0 ? { bloodlust } : {}),
+    ...(typeof flame === 'number' && flame > 0 ? { 'purifying-flame': flame } : {}),
   } };
 }
 
