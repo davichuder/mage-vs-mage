@@ -34,6 +34,8 @@ export interface Unit {
   stunUntil?: number;
   bleedOn?: number;
   equipment?: CardInstance;
+  extraEquipment?: CardInstance[];
+  tarascaRes?: number;
   printed?: Partial<Record<Effect | 'doomed', number>>;
 }
 
@@ -78,9 +80,11 @@ export const column = (cell: number) => cell % 6;
 export const front = (owner: Owner) => owner === 0 ? 1 : 2;
 export const rear = (owner: Owner) => owner === 0 ? 0 : 3;
 export const coordinate = (cell: number) => `${'ABCDEF'[column(cell)]}${row(cell) + 1}`;
-export const remainingRes = (unit: Unit) => CARDS[unit.card.id].res! - unit.resPenalty - unit.damage;
+export const remainingRes = (unit: Unit) => CARDS[unit.card.id].res! + (unit.tarascaRes ?? 0) + (hasEquipment(unit, 'E09') ? 2 : 0) - unit.resPenalty - unit.damage;
 export const decisionOwner = (game: Game): Owner => game.pending?.owner ?? game.active;
 export const unitById = (game: Game, id?: string) => game.units.find(unit => unit.card.uid === id);
+export const equippedItems = (unit: Unit): CardInstance[] => [...(unit.equipment ? [unit.equipment] : []), ...(unit.extraEquipment ?? [])];
+const hasEquipment = (unit: Unit, id: CardId) => equippedItems(unit).some(item => item.id === id);
 export const actionKey = (action: Action) => JSON.stringify(Object.fromEntries(Object.entries(action).sort(([a], [b]) => a.localeCompare(b))));
 
 function randomIndex(length: number, rng: Rng): number {
@@ -174,7 +178,7 @@ export function movementPaths(game: Game, unit: Unit): number[][] {
       row(cell) === rear(unit.owner) || row(cell) === front(unit.owner) || row(cell) === front(enemy) || (frontEmpty && row(cell) === rear(enemy)),
     ).map(cell => [cell]);
   }
-  const limit = movement + Number(unit.printed?.overstimulate !== undefined && !unit.attacked);
+  const limit = movement + Number(unit.printed?.overstimulate !== undefined && !unit.attacked) + (base === 'astral' ? 0 : Number(hasEquipment(unit, 'E01')) + 2 * Number(hasEquipment(unit, 'E27')));
   const destinations = new Map<number, number[]>();
   function visit(cell: number, path: number[]) {
     if (path.length >= limit) return;
@@ -236,7 +240,7 @@ function playActions(game: Game): Action[] {
       const cells = [...freeCells(game, front(owner)), ...(card.id === 'H01' ? freeCells(game, front(other(owner))) : [])];
       actions.push(...cells.map(cell => ({ type: 'play' as const, card: instance.uid, cell })));
     } else if (card.kind === 'equipment') {
-      actions.push(...game.units.filter(unit => unit.owner === owner && !unit.equipment).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
+      actions.push(...game.units.filter(unit => unit.owner === owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
     } else {
       for (const source of freeCells(game, rear(owner))) {
         if (card.id === 'H03') {
@@ -254,7 +258,7 @@ function playActions(game: Game): Action[] {
 
 export function attackActions(game: Pick<Game, 'units'>, attacker: Unit): Action[] {
   const original = CARDS[attacker.card.id].attack!;
-  const types: AttackType[] = attacker.equipment ? ['physical', 'mental'] : [original];
+  const types: AttackType[] = hasEquipment(attacker, 'H02') ? ['physical', 'mental'] : [original];
   const enemy = other(attacker.owner);
   const reachable = game.units.filter(target => target.owner === enemy &&
     (original === 'physical' ? adjacent(attacker.cell, target.cell) : column(attacker.cell) === column(target.cell)),
@@ -329,6 +333,7 @@ function beginTurn(game: Game, rng: Rng): void {
   game.phase = 'recharge';
   for (const unit of game.units.filter(unit => unit.owner === game.active)) {
     unit.moved = false; unit.attacked = false;
+    if (hasEquipment(unit, 'E12')) unit.damage = Math.max(0, unit.damage - 1);
     if (unit.printed) for (const effect of hitProtections) {
       if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
     }
@@ -390,7 +395,7 @@ function discardRandom(game: Game, owner: Owner, highest: boolean, rng: Rng): vo
 function destroy(game: Game, target: Unit): void {
   game.units = game.units.filter(unit => unit.card.uid !== target.card.uid);
   game.log.push({ text: `${CARDS[target.card.id].name} es destruido.` });
-  for (const card of [target.card, target.equipment].filter((card): card is CardInstance => card !== undefined)) {
+  for (const card of [target.card, ...equippedItems(target)]) {
     if (CARDS[card.id].family === 'hybrid') game.reincarnations.push({ owner: target.owner, card });
     else game.players[target.owner].grave.push(card);
   }
@@ -401,9 +406,9 @@ function damageUnit(game: Game, target: Unit, amount: number): void {
   if (remainingRes(target) > 0) return;
   if (target.printed?.doomed === undefined && target.printed?.['false-promise'] !== undefined) {
     delete target.printed['false-promise'];
-    const maximum = CARDS[target.card.id].res! - target.resPenalty;
+    const maximum = remainingRes(target) + target.damage;
     target.resPenalty -= Math.max(0, 1 - maximum);
-    target.damage = CARDS[target.card.id].res! - target.resPenalty - 1;
+    target.damage = remainingRes(target) + target.damage - 1;
     target.printed.doomed = game.players[target.owner].turns + 1;
     game.log.push({ text: `${CARDS[target.card.id].name} sobrevive con 1 RES por Falsa promesa y queda condenada.` });
   } else destroy(game, target);
@@ -444,7 +449,11 @@ function play(game: Game, action: Action, rng: Rng): void {
   player.focus -= card.focus;
   game.log.push({ text: `${player.name} juega ${card.name}${action.cell !== undefined ? ` en ${coordinate(action.cell)}` : action.source !== undefined ? ` desde ${coordinate(action.source)}` : ''}.` });
   if (card.kind === 'creature') game.units.push(makeUnit(instance, game.active, action.cell!, player.turns));
-  else if (card.kind === 'equipment') unitById(game, action.target)!.equipment = instance;
+  else if (card.kind === 'equipment') {
+    const unit = unitById(game, action.target)!;
+    if (unit.equipment) (unit.extraEquipment ??= []).push(instance);
+    else unit.equipment = instance;
+  }
   else {
     if (card.id === 'C04') player.health = Math.min(20, player.health + 3);
     if (card.id === 'M03') player.sanity = Math.min(20, player.sanity + 3);
@@ -489,14 +498,28 @@ function redistributeHit(game: Game, target: Unit, attacker: Unit, amount: numbe
   return amount;
 }
 
+export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
+  const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
+  const base = CARDS[attacker.card.id].atk! + Number(attacker.printed?.bloodlust !== undefined);
+  const mythic = hasEquipment(attacker, 'E31') ? attacker.moved ? 1 : 2 : 0;
+  let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic + (critical && criticalType === 'physical' ? 2 : 0);
+  let mental = (type === 'mental' ? base : 0) + Number(hasEquipment(attacker, 'E18')) + mythic;
+  if (target) {
+    physical = Math.max(0, physical - Number(hasEquipment(target, 'E03')) - Number(hasEquipment(target, 'E26')));
+    mental = Math.max(0, mental - Number(hasEquipment(target, 'E16')) - Number(hasEquipment(target, 'E26')));
+  }
+  return { physical, mental, criticalType };
+}
+
 function attack(game: Game, action: Action, rng: Rng): void {
   const attacker = unitById(game, action.unit)!;
-  attacker.attacked = true;
   const card = CARDS[attacker.card.id];
   const result = die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng);
-  let amount = card.atk! + Number(attacker.printed?.bloodlust !== undefined) + (result === 6 && action.attackType === 'physical' ? 2 : 0);
-  if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const target = unitById(game, action.target);
+  const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, result === 6);
+  attacker.attacked = true;
+  if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
+  let amount = physical + mental;
   if (target) {
     if (amount > 0 && target.printed?.guard !== undefined) {
       delete target.printed.guard;
@@ -509,12 +532,12 @@ function attack(game: Game, action: Action, rng: Rng): void {
   }
   else {
     const victim = game.players[other(attacker.owner)];
-    const bar = action.attackType === 'physical' ? 'health' : 'sanity';
-    victim[bar] = Math.max(0, victim[bar] - amount);
+    victim.health = Math.max(0, victim.health - physical);
+    victim.sanity = Math.max(0, victim.sanity - mental);
   }
   game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
-  if (result === 6 && action.attackType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
+  if (result === 6 && criticalType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
   if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
     const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
@@ -564,6 +587,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       else {
         const doomed = next.units.filter(unit => unit.owner === next.active && unit.printed?.doomed !== undefined && unit.printed.doomed <= player.turns);
         for (const unit of doomed) if (unitById(next, unit.card.uid)) destroy(next, unit);
+        for (const unit of next.units.filter(unit => unit.owner === next.active && hasEquipment(unit, 'E29'))) unit.tarascaRes = Math.min(6, (unit.tarascaRes ?? 0) + Number(!unit.moved) + Number(!unit.attacked));
         for (const unit of next.units) {
           if (unit.owner === next.active && unit.printed?.['false-promise'] !== undefined && unit.printed['false-promise'] <= player.turns) delete unit.printed['false-promise'];
         }

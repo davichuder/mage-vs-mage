@@ -73,6 +73,8 @@ export function mediumObservation(game: Game): MediumObservation {
       damage: unit.damage, resPenalty: unit.resPenalty, moved: unit.moved, attacked: unit.attacked,
       stunUntil: unit.stunUntil, bleedOn: unit.bleedOn,
       equipment: unit.equipment ? knownCard(unit.equipment) : undefined,
+      ...(unit.extraEquipment?.length ? { extraEquipment: unit.extraEquipment.map(knownCard) } : {}),
+      ...(typeof unit.tarascaRes === 'number' && unit.tarascaRes > 0 ? { tarascaRes: unit.tarascaRes } : {}),
       ...publicMovementTimers(unit.printed),
     })),
     pending: pending ? pending.kind === 'reincarnate'

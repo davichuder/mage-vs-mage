@@ -59,7 +59,7 @@ test('Sobreestimulación applies after a lethal hit and increases next normal mo
 });
 
 test('explicit recipes reject unsupported inventory cards', () => {
-  for (const id of ['N999', 'E01', 'S01', 'toString']) {
+  for (const id of ['N999', 'E05', 'S01', 'toString']) {
     assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), /Unsupported card/);
   }
 });

@@ -1,6 +1,6 @@
 import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
 import type { CardInstance } from '../cards.ts';
-import { attackActions, column, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
+import { attackActions, attackDamage, column, equippedItems, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
 import type { MediumObservation } from './types.ts';
 import type { Action, Rng, Unit } from '../engine.ts';
 
@@ -26,19 +26,25 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
   }
   if (card.id === 'M04') return Math.max(0, ...player.grave.filter(c => CARDS[c.id].family === 'mind' && CARDS[c.id].kind === 'creature').map(c => cardValue(c, view))) * 0.7 - 1;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;
-  return view.units.some(unit => unit.owner === view.owner && !unit.equipment) ? 1.5 : -1;
+  return view.units.some(unit => unit.owner === view.owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)) ? 1.5 : -1;
 }
 
 function attackValue(action: Action, view: MediumObservation, units = view.units): number {
   const attacker = units.find(unit => unit.card.uid === action.unit)!;
   const target = units.find(unit => unit.card.uid === action.target);
   const enemy = view.players[other(attacker.owner)];
+  if ([...equippedItems(attacker), ...(target ? equippedItems(target) : [])].some(item => item.id.startsWith('E'))) {
+    const normal = attackDamage(attacker, target, action.attackType!, false);
+    const critical = attackDamage(attacker, target, action.attackType!, true);
+    const value = (hit: typeof normal) => target ? Math.min(remainingRes(target), hit.physical + hit.mental) : Math.min(enemy.health, hit.physical) + Math.min(enemy.sanity, hit.mental);
+    return (5 * value(normal) + value(critical)) / 6 + (target ? equippedItems(target).length : 0);
+  }
   const bar = target ? remainingRes(target) : action.attackType === 'physical' ? enemy.health : enemy.sanity;
   const atk = CARDS[attacker.card.id].atk!;
   const critical = action.attackType === 'physical' ? 2 : 0;
   const damage = (5 * Math.min(bar, atk) + Math.min(bar, atk + critical)) / 6;
   const kill = atk >= bar ? 1 : atk + critical >= bar ? 1 / 6 : 0;
-  if (target) return damage + kill * (2 + CARDS[target.card.id].atk! * 0.6 + (target.equipment ? 1 : 0));
+  if (target) return damage + kill * (2 + CARDS[target.card.id].atk! * 0.6 + equippedItems(target).length);
   return damage * 1.5 + kill * 12 + 3 / Math.max(1, bar) + (action.attackType === 'mental' && enemy.handCount ? 0.5 : 0);
 }
 
@@ -92,7 +98,7 @@ function utility(action: Action, view: MediumObservation): number {
     if (card.id === 'H03') return value + (remainingRes(target!) <= 2 ? 4 : 1) + (enemy.sanity <= 2 ? 15 : 0);
     if (card.id === 'M04') return cardValue(player.grave.find(card => card.uid === action.target)!, view) * 0.7 - 0.5;
     if (card.kind === 'equipment') {
-      const equipped = { ...target!, equipment: instance };
+      const equipped = target!.equipment ? { ...target!, extraEquipment: [...(target!.extraEquipment ?? []), instance] } : { ...target!, equipment: instance };
       const units = view.units.map(piece => piece === target ? equipped : piece);
       return 0.5 + Math.max(0, bestAttack(equipped, view, units) - bestAttack(target!, view)) * (target!.attacked ? 0.4 : 1);
     }

@@ -1,5 +1,5 @@
 import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
-import { applyAction, decisionOwner, legalActions, opportunityAttackers, other, remainingRes } from '../engine.ts';
+import { applyAction, decisionOwner, equippedItems, legalActions, opportunityAttackers, other, remainingRes } from '../engine.ts';
 import type { Action, Game, Owner, Rng } from '../engine.ts';
 import { mediumUtility } from './medium.ts';
 import type { MediumObservation } from './types.ts';
@@ -68,7 +68,7 @@ function boardValue(game: Game, owner: Owner): number {
   const bars = game.players.reduce((sum, player, index) => sum + (index === owner ? 1 : -1) *
     (player.health + player.sanity), 0);
   return bars + game.units.reduce((sum, unit) => sum + (unit.owner === owner ? 1 : -1) *
-    (2 * CARDS[unit.card.id].atk! + 0.4 * remainingRes(unit) + (unit.equipment ? 1 : 0) - (unit.stunUntil !== undefined ? 1 : 0)), 0);
+    (2 * CARDS[unit.card.id].atk! + 0.4 * remainingRes(unit) + equippedItems(unit).length - (unit.stunUntil !== undefined ? 1 : 0)), 0);
 }
 
 function responseValue(game: Game, base: MediumObservation): number {

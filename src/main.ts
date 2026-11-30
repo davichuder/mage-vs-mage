@@ -6,7 +6,7 @@ import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
 import type { AttackType } from './game/cards.ts';
 import type { CardDefinition } from './game/catalog.ts';
-import { createGame, legalActions, decisionOwner, unitById, coordinate, remainingRes, row } from './game/engine.ts';
+import { createGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
 import { automaticAction, privateHandOwner, nextViewer } from './game/session.ts';
 import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
@@ -129,7 +129,7 @@ function cardEffects(card: CardDefinition): string {
 function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
   if (card.kind !== 'creature') return pieceGlyph(card);
   const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? '<span class="effect-icon" title="Condenada: se destruye al final del primer turno propio iniciado después de quedar condenada; otro daño letal la destruye antes." aria-label="Condenada">☠</span>' : ''}` : '';
-  return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit?.equipment ? '<span class="equipped-mark" title="Equipamiento Fantasmal">◇</span>' : ''}${statuses ? `<span class="unit-status">${statuses}</span>` : ''}</span>`;
+  return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit && equippedItems(unit).length ? `<span class="equipped-mark" title="${escape(equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', '))}">◇</span>` : ''}${statuses ? `<span class="unit-status">${statuses}</span>` : ''}</span>`;
 }
 
 function cardFace(card: CardDefinition, owner?: Owner): string {
@@ -191,7 +191,7 @@ function board(): string {
   const actions = selectionActions();
   const available = legalActions(game!);
   const card = game!.players[decisionOwner(game!)].hand.find(c => c.uid === selectedCard);
-  const needsSource = card && CARDS[card.id].kind === 'spell' && castSource === undefined;
+  const needsSource = card && CARD_BY_ID[card.id].kind === 'spell' && castSource === undefined;
   const needsType = false;
   let squares = '';
   const perspective = game!.mode === 'bot' ? 0 : viewer ?? game!.active;
@@ -201,7 +201,7 @@ function board(): string {
       const col = perspective === 0 ? visualCol : 5 - visualCol;
       const cell = r * 6 + col;
       const unit = game!.units.find(piece => piece.cell === cell);
-      const card = unit ? CARDS[unit.card.id] : undefined;
+      const card = unit ? CARD_BY_ID[unit.card.id] : undefined;
       const valid = !needsType && actions.some(action => needsSource ? action.source === cell : action.cell === cell || (unit && (action.target === unit.card.uid || (action.type === 'opportunity' && action.unit === unit.card.uid))));
       const isSelected = Boolean(unit && unit.card.uid === selectedUnit) || castSource === cell;
       const zone = r === 0 ? 'Retaguardia Sur' : r === 3 ? 'Retaguardia Norte' : r === 1 ? 'Vanguardia Sur' : 'Vanguardia Norte';
@@ -209,7 +209,7 @@ function board(): string {
       const tracked = unit && unit.owner === game!.active && !game!.pending && ['move', 'combat'].includes(game!.phase);
       const ready = tracked && available.some(a => a.unit === unit.card.uid && a.type === (game!.phase === 'move' ? 'move' : 'attack'));
       const status = tracked ? ready ? game!.phase === 'move' ? 'Puede mover' : 'Puede atacar' : unit.stunUntil !== undefined ? 'Vértigo' : game!.phase === 'move' && unit.moved ? 'Ya movió' : game!.phase === 'combat' && unit.attacked ? 'Ya atacó' : 'No disponible' : '';
-      const label = `${coordinate(cell)}, ${zone}${unit ? `, ${card!.name}, ${game!.players[unit.owner].name}, ATK ${card!.atk}, RES restante ${remainingRes(unit)}${statuses.length ? `, ${statuses.join(', ')}` : ''}${status ? `, ${status}` : ''}` : ', libre'}${valid ? ', objetivo disponible' : ''}`;
+      const label = `${coordinate(cell)}, ${zone}${unit ? `, ${card!.name}, ${game!.players[unit.owner].name}, ATK ${card!.atk}, RES restante ${remainingRes(unit)}${equippedItems(unit).length ? `, armamento: ${equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', ')}` : ''}${statuses.length ? `, ${statuses.join(', ')}` : ''}${status ? `, ${status}` : ''}` : ', libre'}${valid ? ', objetivo disponible' : ''}`;
       squares += `<button class="board-cell ${(r + col) % 2 ? 'dark-cell' : ''} ${valid ? `legal-cell ${game!.phase === 'combat' ? 'attack-target' : 'move-target'}` : ''} ${isSelected ? 'selected-cell' : ''} ${tracked ? ready ? 'ready-unit' : 'spent-unit' : ''}" data-cell="${cell}" data-focus-key="cell-${cell}" aria-label="${escape(label)}" aria-pressed="${isSelected}">
         <span class="coordinate">${coordinate(cell)}</span>${status ? `<span class="unit-availability" title="${escape(status)}">${icon(!ready ? 'blocked' : game!.phase === 'move' ? 'move' : 'attack')}<span>${status}</span></span>` : ''}${unit ? `${cardToken(card!, unit.owner, unit)}<span class="unit-name">${escape(card!.name)}</span>` : valid ? '<span class="destination-mark" aria-hidden="true"></span>' : ''}</button>`;
     }
@@ -228,7 +228,7 @@ function hand(): string {
   const canAct = decisionOwner(game!) === owner && !game!.pending && ['deploy', 'discard'].includes(game!.phase);
   const available = currentActions();
   const cards = player.hand.map(instance => {
-    const card = CARDS[instance.id];
+    const card = CARD_BY_ID[instance.id];
     const playable = canAct && available.some(action => action.card === instance.uid);
     const reason = playable ? game!.phase === 'discard' ? 'Disponible para descartar' : 'Disponible para jugar' : !canAct ? 'No se juega en esta etapa' : player.matter < card.matter || player.focus < card.focus ? 'Recursos insuficientes' : 'Sin origen u objetivo legal';
     return { playable, html: `<article class="card game-card ${card.family} ${selectedCard === instance.uid ? 'selected-card' : ''} ${playable ? 'playable-card' : 'unplayable-card'}"><button class="card-select" data-select-card="${escape(instance.uid)}" data-focus-key="card-${escape(instance.uid)}" aria-pressed="${selectedCard === instance.uid}" aria-label="${escape(card.name)}, ${escape(reason)}">${cardFace(card, owner)}</button><button class="btn btn-ghost btn-sm info-button" data-info-card="${card.id}" aria-label="Información y efectos de ${escape(card.name)}">i</button></article>` };
@@ -247,14 +247,14 @@ function actionButton(action: Action, title: string, description = ''): string {
 function describeAction(action: Action): string {
   if (action.type === 'opportunity') {
     const unit = unitById(game!, action.unit)!;
-    return `${CARDS[unit.card.id].name} · ${coordinate(unit.cell)}`;
+    return `${CARD_BY_ID[unit.card.id].name} · ${coordinate(unit.cell)}`;
   }
   if (action.type === 'play') {
     if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
     if (action.target) {
       const unit = unitById(game!, action.target);
       const recalled = game!.players[game!.active].grave.find(c => c.uid === action.target);
-      return `${unit ? 'Elegir' : 'Recuperar'} ${unit ? CARDS[unit.card.id].name : recalled ? CARDS[recalled.id].name : 'objetivo'}`;
+      return `${unit ? 'Elegir' : 'Recuperar'} ${unit ? CARD_BY_ID[unit.card.id].name : recalled ? CARD_BY_ID[recalled.id].name : 'objetivo'}`;
     }
     return `Lanzar desde ${coordinate(action.source!)}`;
   }
@@ -279,7 +279,7 @@ function commandPanel(): string {
   } else if (state.pending?.kind === 'effect') {
     content = actions.length === 1 ? '<p>Aplicando el único efecto disponible…</p>' : `<h2>Elige el efecto</h2><p>El daño del ataque ya está aplicado.</p>${actions.map(action => actionButton(action, effectNames[action.effect!], effectHelp[action.effect!])).join('')}`;
   } else if (state.pending?.kind === 'reincarnate') {
-    const card = CARDS[state.pending.card.id];
+    const card = CARD_BY_ID[state.pending.card.id];
     content = `<h2>Reencarnación</h2>${glyph(card)}<h3>${escape(card.name)}</h3><p>Paga 1 de Materia y 1 de Foco para devolverla a las últimas tres posiciones de tu mazo.</p>${actions.map(action => actionButton(action, action.choice === 'yes' ? 'Pagar y reencarnar' : 'Enviar al cementerio')).join('')}`;
   } else if (state.phase === 'recharge') {
     const labels: Record<string, [string, string]> = { matter: ['+2 Materia', 'Energía física'], focus: ['+2 Foco', 'Energía mental'], both: ['+1 Materia y +1 Foco', 'Reserva equilibrada'] };
@@ -287,9 +287,9 @@ function commandPanel(): string {
   } else {
     const instance = player.hand.find(card => card.uid === selectedCard);
     const piece = unitById(state, selectedUnit);
-    const card = instance ? CARDS[instance.id] : piece ? CARDS[piece.card.id] : undefined;
+    const card = instance ? CARD_BY_ID[instance.id] : piece ? CARD_BY_ID[piece.card.id] : undefined;
     if (card) {
-      content = `<div class="inspector ${card.family}">${instance ? `<h3>${escape(card.name)}</h3>` : cardReference(card, piece?.owner)}${piece ? `<p class="unit-detail">${coordinate(piece.cell)} · ${escape(state.players[piece.owner].name)}<br>RES restante: ${remainingRes(piece)}${piece.moved ? ' · Ya se movió' : ''}${piece.attacked ? ' · Ya atacó' : ''}${piece.stunUntil !== undefined ? '<br>Vértigo activo' : ''}${piece.bleedOn !== undefined ? '<br>Hemorragia activa' : ''}${piece.resPenalty ? `<br>Hendidura: −${piece.resPenalty} RES máxima` : ''}</p>` : ''}</div>`;
+      content = `<div class="inspector ${card.family}">${instance ? `<h3>${escape(card.name)}</h3>` : cardReference(card, piece?.owner)}${piece ? `<p class="unit-detail">${coordinate(piece.cell)} · ${escape(state.players[piece.owner].name)}<br>RES restante: ${remainingRes(piece)}${equippedItems(piece).length ? `<br>Armamento: ${escape(equippedItems(piece).map(item => CARD_BY_ID[item.id].name).join(', '))}` : ''}${piece.moved ? ' · Ya se movió' : ''}${piece.attacked ? ' · Ya atacó' : ''}${piece.stunUntil !== undefined ? '<br>Vértigo activo' : ''}${piece.bleedOn !== undefined ? '<br>Hemorragia activa' : ''}${piece.resPenalty ? `<br>Hendidura: −${piece.resPenalty} RES máxima` : ''}</p>` : ''}</div>`;
       let candidates = selectionActions();
       if (instance && card.kind === 'spell' && state.phase === 'deploy' && candidates.length && castSource === undefined) {
         content += '<p class="instruction">Elige una casilla libre resaltada de tu Retaguardia como origen del hechizo.</p>';
@@ -651,7 +651,7 @@ app.addEventListener('click', event => {
   if ('rules' in element.dataset) { showRules(); return; }
   if ('deck' in element.dataset) { showDeck(); return; }
   if ('infoCard' in element.dataset) {
-    const card = CARDS[element.dataset.infoCard as keyof typeof CARDS];
+    const card = CARD_BY_ID[element.dataset.infoCard!];
     if (card) dialog(`Información · ${card.name}`, cardReference(card, game ? privateHandOwner(game, viewer) : undefined));
     return;
   }
@@ -698,7 +698,7 @@ app.addEventListener('click', event => {
     const cell = Number(element.dataset.cell);
     const candidates = selectionActions();
     const card = game.players[decisionOwner(game)].hand.find(c => c.uid === selectedCard);
-    if (card && CARDS[card.id].kind === 'spell' && castSource === undefined && candidates.some(action => action.source === cell)) {
+    if (card && CARD_BY_ID[card.id].kind === 'spell' && castSource === undefined && candidates.some(action => action.source === cell)) {
       castSource = cell;
       const resolved = selectionActions();
       if (resolved.length === 1 && resolved[0].target === undefined) { perform(resolved[0]); return; }
