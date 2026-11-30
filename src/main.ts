@@ -54,7 +54,7 @@ let returnFocusKey: string | undefined;
 
 const names = { body: 'Cuerpo', mind: 'Mente', hybrid: 'Híbrida' };
 const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', finished: 'Partida terminada' };
-const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora' };
+const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora', guard: 'Guardia', scapegoat: 'Chivo expiatorio', 'knights-promise': 'Promesa de los Caballeros', spotlight: 'Centro de atención', 'false-promise': 'Falsa promesa' };
 const effectHelp: Record<Effect, string> = {
   push: 'Desplaza una casilla hacia la Retaguardia de su dueño. No provoca oportunidad.',
   bleed: 'Su próximo movimiento voluntario en su próximo turno causa 1 de daño, incluso Astral. No se acumula.',
@@ -66,6 +66,11 @@ const effectHelp: Record<Effect, string> = {
   overstimulate: 'Aumenta en 1 el MOV normal durante la próxima Maniobra propia.',
   bloodlust: 'Suma 1 al primer ataque ordinario del próximo turno propio; no se acumula.',
   'purifying-flame': 'Con al menos 3 RES, paga 2 RES y recupera 1 al inicio de los próximos tres turnos propios, hasta su máximo, antes de Delirio y de robar. No se acumula. Ejemplo: activa con 3 RES y queda con 1; al inicio de su próximo turno sube a 2 antes de Delirio y de robar. Si después recibe 2 de daño, se destruye inmediatamente; una curación pendiente no la salva.',
+  guard: 'Hasta el inicio del próximo turno propio, reduce en 1 el primer golpe directo de daño positivo.',
+  scapegoat: 'Hasta el inicio del próximo turno propio, transfiere el primer golpe directo positivo a una criatura adyacente distinta del atacante. Prioridad: mayor RES restante, menor ATQ impreso y casilla menor.',
+  'knights-promise': 'Hasta el inicio del próximo turno propio, transfiere 1 del primer golpe directo positivo a cada aliado adyacente, por orden de casilla; recibe el resto.',
+  spotlight: 'Hasta el inicio del próximo turno propio, intercepta ataques directos contra criaturas aliadas de enemigos adyacentes si es objetivo legal. Recibe +1 de daño directo positivo después de defensas.',
+  'false-promise': 'Hasta el final del próximo turno propio, sobrevive al primer daño letal con 1 RES y queda Condenada. Otro daño letal la destruye; al final del primer turno propio iniciado después de quedar Condenada se destruye aunque se cure.',
 };
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -87,6 +92,7 @@ function icon(kind: 'attack' | 'move' | 'blocked' | 'heart' | 'sword' | 'brain' 
   if (kind === 'anchor' || kind === 'overstimulate') kind = 'move';
   if (kind === 'bloodlust') kind = 'sword';
   if (kind === 'purifying-flame') kind = 'heart';
+  if (kind === 'guard' || kind === 'scapegoat' || kind === 'knights-promise' || kind === 'spotlight' || kind === 'false-promise') kind = 'heart';
   const paths = {
     attack: '<path d="m4 3 7 7-3 3-7-7V3h3Zm16 0-7 7 3 3 7-7V3h-3ZM4 20l5-5m6 0 5 5M3 15l6 6m6 0 6-6"/>',
     move: '<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',
@@ -122,7 +128,7 @@ function cardEffects(card: CardDefinition): string {
 
 function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
   if (card.kind !== 'creature') return pieceGlyph(card);
-  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}` : '';
+  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? '<span class="effect-icon" title="Condenada: se destruye al final del primer turno propio iniciado después de quedar condenada; otro daño letal la destruye antes." aria-label="Condenada">☠</span>' : ''}` : '';
   return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit?.equipment ? '<span class="equipped-mark" title="Equipamiento Fantasmal">◇</span>' : ''}${statuses ? `<span class="unit-status">${statuses}</span>` : ''}</span>`;
 }
 
@@ -578,6 +584,7 @@ function showRules(): void {
     <h3>Desguazar</h3><p>Antes de Despliegue, una vez por turno: elige una criatura de Cuerpo de tu cementerio, exíliala y gana 1 de Materia. No se desguazan cartas de la mano ni criaturas en el tablero.</p>
     <h3>Dos formas de vencer</h3><p>Vida o Cordura a 0. Cuerpo llega hasta Retaguardia enemiga para atacar al Mago; Mente lo hace desde cualquier fila de su columna. Cualquier criatura del defensor en esa columna bloquea el ataque directo.</p>
     <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido para criaturas originales; las criaturas con efecto impreso lo activan con 4–5. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
+    <p>Centro intercepta antes de tirar, solo contra criaturas; si hay varios protectores legales, prevalece la casilla menor. Chivo y Promesa transfieren solo el daño: no copian estados ni provocan otra redistribución, y el efecto del ataque conserva su objetivo original. Sin destinatario elegible, el daño se aplica normalmente. Oportunidad ignora Guardia, Chivo expiatorio, Promesa de los Caballeros y Centro de atención, pero una Oportunidad letal puede activar Falsa promesa. Los eventos se resuelven por separado y la destrucción es inmediata salvo Falsa promesa.</p>
     <h3>Movimiento y reacciones</h3><p>Solo pasos ortogonales. MOV2 puede doblar y atravesar aliados. Astral no provoca oportunidad, pero sí Hemorragia. Oportunidad: el defensor elige un enemigo habilitado; si solo hay uno se elige automáticamente. Un 3–6 causa 1 antes de moverse. Reencarnación: 1 Materia +1 Foco devuelve una Híbrida destruida a las últimas tres posiciones del mazo.</p>
     <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento completo v04</a>`);
 }

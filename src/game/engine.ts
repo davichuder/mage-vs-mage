@@ -1,10 +1,11 @@
 import { PLAYABLE_CARD_BY_ID as CARDS, makeDeck } from './cards.ts';
 import type { AttackType, CardId, CardInstance } from './cards.ts';
+import { effectNames } from './attack-effects.ts';
 
 export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
 export type Rng = () => number;
-export type Effect = 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame';
+export type Effect = NonNullable<import('./cards.ts').CardDefinition['attackEffect']>;
 
 export interface Player {
   name: string;
@@ -33,7 +34,7 @@ export interface Unit {
   stunUntil?: number;
   bleedOn?: number;
   equipment?: CardInstance;
-  printed?: Partial<Record<'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame', number>>;
+  printed?: Partial<Record<Effect | 'doomed', number>>;
 }
 
 export type Pending =
@@ -195,11 +196,18 @@ export function opportunityAttackers(game: Pick<Game, 'units'> & { players: read
   return game.units.filter(unit => unit.owner !== mover.owner && adjacent(unit.cell, mover.cell) && enabled(game, unit));
 }
 
+const selfEffects: Effect[] = ['overstimulate', 'bloodlust', 'purifying-flame', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'];
+const hitProtections = ['guard', 'scapegoat', 'knights-promise', 'spotlight'] as const;
+
 function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>): Effect[] {
   const target = unitById(game, pending.target);
   if (pending.printedEffect === 'anchor') return target && target.owner !== pending.owner ? ['anchor'] : [];
   if (pending.printedEffect === 'overstimulate') return unitById(game, pending.attacker) ? ['overstimulate'] : [];
   if (pending.printedEffect === 'bloodlust') return unitById(game, pending.attacker) ? ['bloodlust'] : [];
+  if (pending.printedEffect && selfEffects.includes(pending.printedEffect) && pending.printedEffect !== 'purifying-flame') {
+    const attacker = unitById(game, pending.attacker);
+    return attacker && (pending.printedEffect !== 'false-promise' || attacker.printed?.doomed === undefined) ? [pending.printedEffect] : [];
+  }
   if (pending.printedEffect === 'purifying-flame') {
     const attacker = unitById(game, pending.attacker);
     return attacker && remainingRes(attacker) >= 3 && attacker.printed?.['purifying-flame'] === undefined ? ['purifying-flame'] : [];
@@ -248,9 +256,11 @@ export function attackActions(game: Pick<Game, 'units'>, attacker: Unit): Action
   const original = CARDS[attacker.card.id].attack!;
   const types: AttackType[] = attacker.equipment ? ['physical', 'mental'] : [original];
   const enemy = other(attacker.owner);
-  const targets = game.units.filter(target => target.owner === enemy &&
+  const reachable = game.units.filter(target => target.owner === enemy &&
     (original === 'physical' ? adjacent(attacker.cell, target.cell) : column(attacker.cell) === column(target.cell)),
-  ).map(target => target.card.uid);
+  );
+  const spotlight = reachable.filter(unit => unit.printed?.spotlight !== undefined && adjacent(attacker.cell, unit.cell)).sort((a, b) => a.cell - b.cell)[0];
+  const targets = [...new Set(reachable.map(target => (spotlight ?? target).card.uid))];
   const blocked = game.units.some(unit => unit.owner === enemy && column(unit.cell) === column(attacker.cell));
   if (!blocked && (original === 'mental' || row(attacker.cell) === rear(enemy))) targets.push(`mage-${enemy}`);
   return targets.flatMap(target => types.map(attackType => ({ type: 'attack' as const, unit: attacker.card.uid, target, attackType })));
@@ -319,6 +329,9 @@ function beginTurn(game: Game, rng: Rng): void {
   game.phase = 'recharge';
   for (const unit of game.units.filter(unit => unit.owner === game.active)) {
     unit.moved = false; unit.attacked = false;
+    if (unit.printed) for (const effect of hitProtections) {
+      if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
+    }
     if (unit.printed?.['purifying-flame']) {
       const healed = unit.damage > 0;
       unit.damage = Math.max(0, unit.damage - 1);
@@ -385,7 +398,15 @@ function destroy(game: Game, target: Unit): void {
 
 function damageUnit(game: Game, target: Unit, amount: number): void {
   target.damage += amount;
-  if (remainingRes(target) <= 0) destroy(game, target);
+  if (remainingRes(target) > 0) return;
+  if (target.printed?.doomed === undefined && target.printed?.['false-promise'] !== undefined) {
+    delete target.printed['false-promise'];
+    const maximum = CARDS[target.card.id].res! - target.resPenalty;
+    target.resPenalty -= Math.max(0, 1 - maximum);
+    target.damage = CARDS[target.card.id].res! - target.resPenalty - 1;
+    target.printed.doomed = game.players[target.owner].turns + 1;
+    game.log.push({ text: `${CARDS[target.card.id].name} sobrevive con 1 RES por Falsa promesa y queda condenada.` });
+  } else destroy(game, target);
 }
 
 function settle(game: Game): void {
@@ -444,15 +465,48 @@ function play(game: Game, action: Action, rng: Rng): void {
   }
 }
 
+function redistributeHit(game: Game, target: Unit, attacker: Unit, amount: number): number {
+  const printed = target.printed;
+  if (!printed || amount <= 0 || (printed.scapegoat === undefined && printed['knights-promise'] === undefined)) return amount;
+  const nearby = game.units.filter(unit => unit !== attacker && adjacent(unit.cell, target.cell));
+  const transfer = (recipient: Unit, damage: number, name: string) => {
+    game.log.push({ text: `${name}: ${CARDS[recipient.card.id].name} recibe ${damage} de daño.` });
+    damageUnit(game, recipient, damage);
+  };
+  if (printed.scapegoat !== undefined) {
+    delete printed.scapegoat;
+    const recipient = nearby.sort((a, b) => remainingRes(b) - remainingRes(a) || CARDS[a.card.id].atk! - CARDS[b.card.id].atk! || a.cell - b.cell)[0];
+    if (recipient) { transfer(recipient, amount, 'Chivo expiatorio'); return 0; }
+  } else {
+    delete printed['knights-promise'];
+    for (const ally of nearby.filter(unit => unit.owner === target.owner).sort((a, b) => a.cell - b.cell)) {
+      if (amount === 0) break;
+      if (!unitById(game, ally.card.uid)) continue;
+      amount--;
+      transfer(ally, 1, 'Promesa de los Caballeros');
+    }
+  }
+  return amount;
+}
+
 function attack(game: Game, action: Action, rng: Rng): void {
   const attacker = unitById(game, action.unit)!;
   attacker.attacked = true;
   const card = CARDS[attacker.card.id];
   const result = die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng);
-  const amount = card.atk! + Number(attacker.printed?.bloodlust !== undefined) + (result === 6 && action.attackType === 'physical' ? 2 : 0);
+  let amount = card.atk! + Number(attacker.printed?.bloodlust !== undefined) + (result === 6 && action.attackType === 'physical' ? 2 : 0);
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const target = unitById(game, action.target);
-  if (target) damageUnit(game, target, amount);
+  if (target) {
+    if (amount > 0 && target.printed?.guard !== undefined) {
+      delete target.printed.guard;
+      amount--;
+      game.log.push({ text: 'Guardia reduce el daño en 1.' });
+    }
+    if (amount > 0 && target.printed?.spotlight !== undefined) amount++;
+    amount = redistributeHit(game, target, attacker, amount);
+    damageUnit(game, target, amount);
+  }
   else {
     const victim = game.players[other(attacker.owner)];
     const bar = action.attackType === 'physical' ? 'health' : 'sanity';
@@ -464,7 +518,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
     const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
-    if (target && !unitById(game, target.card.uid) && !['overstimulate', 'bloodlust', 'purifying-flame'].includes(card.attackEffect ?? '')) return;
+    if (target && !unitById(game, target.card.uid) && !selfEffects.includes(card.attackEffect!)) return;
     if (effectChoices(game, effect).length) game.pending = effect;
   }
 }
@@ -474,7 +528,7 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
   const target = unitById(game, pending.target);
   game.pending = undefined;
   if (effect === 'anchor' && target) (target.printed ??= {}).anchor = game.players[target.owner].turns + 1;
-  if (effect === 'overstimulate' || effect === 'bloodlust' || effect === 'purifying-flame') {
+  if (selfEffects.includes(effect)) {
     const attacker = unitById(game, pending.attacker)!;
     if (effect === 'purifying-flame') { attacker.damage += 2; (attacker.printed ??= {})[effect] = 3; }
     else (attacker.printed ??= {})[effect] = game.players[attacker.owner].turns + 1;
@@ -483,13 +537,12 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
     if (effect === 'push') target.cell += target.owner === 0 ? -6 : 6;
     if (effect === 'bleed') target.bleedOn = game.players[target.owner].turns + 1;
     if (effect === 'vertigo') target.stunUntil = game.players[target.owner].turns + 1;
-    if (effect === 'rend') { target.resPenalty++; if (remainingRes(target) <= 0) destroy(game, target); }
+    if (effect === 'rend') { target.resPenalty++; damageUnit(game, target, 0); }
   } else {
     if (effect === 'amnesia') discardRandom(game, other(pending.owner), false, rng);
     if (effect === 'delirium') game.players[other(pending.owner)].delirium = 2;
   }
-  const names = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora' };
-  game.log.push({ text: `${names[effect]} aplicado.` });
+  game.log.push({ text: `${effect === 'bleed' ? 'Hemorragia' : effectNames[effect]} aplicado.` });
 }
 
 export function applyAction(game: Game, action: Action, rng: Rng = Math.random): Game {
@@ -508,7 +561,14 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       else if (next.phase === 'deploy') next.phase = 'move';
       else if (next.phase === 'move') next.phase = 'combat';
       else if (next.phase === 'combat') cleanup(next);
-      else nextTurn(next, rng);
+      else {
+        const doomed = next.units.filter(unit => unit.owner === next.active && unit.printed?.doomed !== undefined && unit.printed.doomed <= player.turns);
+        for (const unit of doomed) if (unitById(next, unit.card.uid)) destroy(next, unit);
+        for (const unit of next.units) {
+          if (unit.owner === next.active && unit.printed?.['false-promise'] !== undefined && unit.printed['false-promise'] <= player.turns) delete unit.printed['false-promise'];
+        }
+        if (!doomed.length || !checkVictory(next, rng)) nextTurn(next, rng);
+      }
       break;
     case 'play': play(next, action, rng); break;
     case 'scrap': {

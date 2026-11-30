@@ -17,7 +17,7 @@ export interface CardDefinition {
   res?: number;
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
-  attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium';
+  attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
   text: string;
 }
 
@@ -37,7 +37,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
-  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
+  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 
 export interface CardInstance { uid: string; id: CardId }
