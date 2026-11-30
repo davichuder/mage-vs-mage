@@ -4,8 +4,7 @@ import type { BotDifficulty } from './game/bots.ts';
 import { planBatch, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
-import { PLAYABLE_CARD_BY_ID as CARDS } from './game/cards.ts';
-import { starterResults, observations, orientPair, pooledObservations, pooledGames } from './game/lab-data.ts';
+import { starterResults, observations, orientPair, pooledObservations, pooledGames, renderTopCards } from './game/lab-data.ts';
 import { createCharts } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, interrupt, receive, requestCancel } from './game/batch-session.ts';
@@ -88,11 +87,6 @@ function dashboard() {
     return [player.cardActions[key] * (metric.endsWith('10') ? 10 / player.turns : 1)];
   });
   const cumulative = (items: typeof obsA) => { let wins = 0; return items.map((item, i) => (wins += Number(item.won)) / (i + 1)); };
-  const top = (s: typeof summaryA) => (['creature', 'spell', 'equipment'] as const).map(kind => {
-    const title = { creature: 'Criaturas', spell: 'Hechizos', equipment: 'Armamento' }[kind];
-    const items = general ? s.cardActions.top[kind] : s.cardActions.top[kind].slice(0, 3), max = items[0]?.count ?? 1;
-    return `<li><strong>${title}</strong><ul>${items.map(item => `<li>${escape(CARDS[item.id].name)} · ${item.count}<span class="top-card-track" aria-hidden="true"><span class="top-card-bar" style="width:${item.count / max * 100}%"></span></span></li>`).join('') || '<li>Sin cartas jugadas</li>'}</ul></li>`;
-  }).join('');
   const metrics = Object.keys(metricLabels) as Metric[];
   const initiative = games.map(item => ({ ...item, won: item.snapshot.winner === item.snapshot.first }));
   const scoreText = general ? `${games.length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida.`
@@ -107,7 +101,7 @@ function dashboard() {
   results.querySelector('[data-score]')!.textContent = `${scoreText} Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.`;
   if (!general) results.querySelector('[data-initiative]')!.textContent = `${label(a)}: al comenzar ${first.wins}/${first.completed} (${percent(first.winRate)}); al responder ${second.wins}/${second.completed} (${percent(second.winRate)}), con la posición seleccionada.`;
   const summaries = general ? [summarizeBot(records, undefined)] : [summaryA, summaryB];
-  summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = top(summary); });
+  summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = renderTopCards(summary.cardActions.top); });
   charts.update('trend', 'line', cumulative(general ? initiative : obsA), cumulative(obsB), names, 'Victorias acumuladas');
   for (const metric of metrics) {
     const aValues = sample(general && metric === 'turns' ? games : obsA, metric), bValues = sample(obsB, metric);

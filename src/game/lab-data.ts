@@ -1,5 +1,6 @@
 import type { BotDifficulty } from './bots.ts';
-import type { BotFilter, MatchRecord } from './simulation.ts';
+import type { BotFilter, MatchRecord, summarizeBot } from './simulation.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import { describe } from './statistics.ts';
 
 export function orientPair(pairs: [BotDifficulty, BotDifficulty][], a: BotDifficulty, b: BotDifficulty): number {
@@ -38,6 +39,14 @@ export function starterResults(records: readonly MatchRecord[], bot: BotDifficul
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export function renderTopCards(top: ReturnType<typeof summarizeBot>['cardActions']['top']): string {
+  return (['creature', 'spell', 'equipment'] as const).map(kind => {
+    const title = { creature: 'Criaturas', spell: 'Hechizos', equipment: 'Armamento' }[kind];
+    const items = top[kind], max = items[0]?.count ?? 1;
+    return `<li><strong>${title}</strong><ul>${items.map(item => `<li>${esc(CARDS[item.id].name)} · ${item.count}<span class="top-card-track" aria-hidden="true"><span class="top-card-bar" style="width:${item.count / max * 100}%"></span></span></li>`).join('') || '<li>Sin cartas jugadas</li>'}</ul></li>`;
+  }).join('');
+}
+
 const fmt = (n: number) => Number(n.toFixed(2));
 
 /** Compact accessible SVGs. Histogram bins and boxplot axes are shared by both samples. */

@@ -26,6 +26,10 @@ test('general card usage aggregates both players and excludes incomplete matches
   record.snapshot!.players[0].cardActions!.plays = { C01: 2, C02: 1, C03: 1, M01: 1, M02: 1, H01: 1 };
   assert.equal(summarizeBot([record], undefined).cardActions.top.creature.length, 6);
   assert.equal(summarizeBot([record], 'easy').cardActions.top.creature.length, 5);
+  const renderedCount = (bot?: BotDifficulty) => labData.renderTopCards(summarizeBot([record], bot).cardActions.top)
+    .split('<strong>Hechizos</strong>')[0].match(/class="top-card-bar"/g)?.length;
+  assert.equal(renderedCount('easy'), 5);
+  assert.equal(renderedCount(), 6);
 });
 
 test('pooled role filter selects the actual starter', () => {
