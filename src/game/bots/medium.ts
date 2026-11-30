@@ -131,6 +131,7 @@ function utility(action: Action, view: MediumObservation): number {
     if (action.effect === 'delirium') return enemy.delirium === 2 ? -0.5 : enemy.sanity <= 4 ? 8 : 3;
     return 1 + Math.min(enemy.handCount, 3) * 0.4;
   }
+  if (action.type === 'recover') return cardValue(view.pending!.cards!.find(card => card.uid === action.card)!, view);
   if (action.type === 'reincarnate') return action.choice === 'no' ? 0 :
     Math.max(1, cardValue(view.pending!.card!, view)) - (player.matter <= 1 || player.focus <= 1 ? 1.5 : 0) + (player.deckCount === 0 ? 3 : 0);
   // Every legal opportunity defender deals the same fixed 1 damage on 3–6.

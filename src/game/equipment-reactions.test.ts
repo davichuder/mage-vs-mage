@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, createGame, legalActions, makeUnit } from './engine.ts';
-import { mediumObservation } from './bots.ts';
+import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './bots.ts';
 import { mediumUtility } from './bots/medium.ts';
 import type { CardId } from './cards.ts';
 
@@ -22,6 +22,127 @@ function hit(game: ReturnType<typeof setup>, ...faces: number[]) {
   let i = 0;
   return applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => (faces[i++] - 0.5) / 6);
 }
+
+test('Ouroboros offers the exact fallen creature and equipment for recovery', () => {
+  for (const selected of ['target', '1-E21-0']) {
+    let game = setup('E21');
+    game.units[1].damage = 4;
+    game = hit(game, 1);
+    assert.equal(game.pending?.kind, 'recover');
+    assert.deepEqual(legalActions(game), [
+      { type: 'recover', card: 'target' },
+      { type: 'recover', card: '1-E21-0' },
+    ]);
+    game = applyAction(game, { type: 'recover', card: selected }, () => assert.fail('Recovery must not roll'));
+    assert.ok(game.players[1].hand.some(card => card.uid === selected));
+    const other = selected === 'target' ? '1-E21-0' : 'target';
+    assert.ok(game.players[1].grave.some(card => card.uid === other));
+  }
+});
+
+test('Ouroboros conserves mixed fallen cards and exposes detached legal bot choices', () => {
+  for (const selected of ['target', '1-E21-0', '1-E01-0', '1-H02-0']) {
+    let n = 0;
+    let game = createGame('hotseat', () => n++ % 2 ? 0 : 0.9, undefined, ['C02', 'H01', 'E21', 'E01', 'H02']);
+    game.phase = 'deploy';
+    game.players.forEach(player => Object.assign(player, { matter: 20, focus: 20, turns: 1 }));
+    game.units = [makeUnit({ uid: 'source', id: 'C02' }, 0, 6, 0), makeUnit({ uid: 'target', id: 'H01' }, 1, 12, 0)];
+    game.active = 1;
+    for (const card of ['1-E21-0', '1-E01-0', '1-H02-0']) game = applyAction(game, { type: 'play', card, target: 'target' });
+    game.active = 0; game.phase = 'combat'; game.units[1].damage = 2;
+    game = hit(game, 1);
+    const actions = legalActions(game);
+    assert.deepEqual(actions.map(action => action.card), ['target', '1-E21-0', '1-E01-0', '1-H02-0']);
+    const before = structuredClone(game);
+    assert.throws(() => applyAction(game, { type: 'recover', card: 'invalid' }, () => assert.fail('Rejected action rolled')));
+    assert.deepEqual(game, before);
+    const observation = mediumObservation(game);
+    observation.pending!.cards![0].uid = 'changed';
+    assert.deepEqual(game, before);
+    const freeze = (value: object): void => {
+      Object.freeze(value);
+      for (const child of Object.values(value)) if (child && typeof child === 'object' && !Object.isFrozen(child)) freeze(child);
+    };
+    freeze(game);
+    for (const difficulty of BOT_DIFFICULTIES) {
+      const choice = chooseBotAction(game, difficulty.id, () => 0.5);
+      assert.ok(actions.some(action => JSON.stringify(action) === JSON.stringify(choice)), difficulty.id);
+      assert.deepEqual(game, before);
+    }
+    game = applyAction(game, { type: 'recover', card: selected });
+    assert.ok(game.players[1].hand.some(card => card.uid === selected));
+    const hybrids = ['target', '1-H02-0'].filter(uid => uid !== selected);
+    for (const uid of hybrids) {
+      assert.equal(game.pending?.kind, 'reincarnate');
+      if (game.pending?.kind === 'reincarnate') assert.equal(game.pending.card.uid, uid);
+      if (selected === '1-E21-0' && uid === 'target') {
+        const { matter, focus } = game.players[1];
+        game = applyAction(game, { type: 'reincarnate', choice: 'yes' }, () => 0.5);
+        assert.equal(game.players[1].matter, matter - 1);
+        assert.equal(game.players[1].focus, focus - 1);
+        assert.equal(game.players[1].deck.slice(-3).filter(card => card.uid === uid).length, 1);
+        assert.equal([...game.players[1].hand, ...game.players[1].grave].filter(card => card.uid === uid).length, 0);
+        continue;
+      }
+      game = applyAction(game, { type: 'reincarnate', choice: 'no' });
+    }
+    for (const uid of ['target', '1-E21-0', '1-E01-0', '1-H02-0'].filter(uid => uid !== selected && !(selected === '1-E21-0' && uid === 'target'))) {
+      assert.equal(game.players[1].grave.filter(card => card.uid === uid).length, 1);
+    }
+  }
+});
+
+test('Ouroboros does not trigger on False Promise rescue', () => {
+  const game = setup('E21');
+  game.units[1].damage = 4;
+  game.units[1].printed = { 'false-promise': 2 };
+  const next = hit(game, 1);
+  assert.notEqual(next.pending?.kind, 'recover');
+  assert.ok(next.units.some(unit => unit.card.uid === 'target'));
+});
+
+test('terminal Projection sends every fallen Ouroboros card to its owner grave', () => {
+  let n = 0;
+  let game = createGame('hotseat', () => n++ % 2 ? 0 : 0.9, undefined, ['C02', 'H01', 'E21', 'H02', 'H03']);
+  game.phase = 'deploy';
+  game.players.forEach(player => Object.assign(player, { matter: 20, focus: 20, turns: 1 }));
+  game.units = [makeUnit({ uid: 'target', id: 'H01' }, 1, 12, 0)];
+  game.active = 1;
+  for (const card of ['1-E21-0', '1-H02-0']) game = applyAction(game, { type: 'play', card, target: 'target' });
+  game.active = 0; game.players[1].sanity = 2; game.units[0].damage = 1;
+  const action = legalActions(game).find(item => item.type === 'play' && item.card === '0-H03-0' && item.target === 'target');
+  assert.ok(action);
+  game = applyAction(game, action);
+  assert.equal(game.phase, 'finished');
+  assert.equal(game.pending, undefined);
+  for (const uid of ['target', '1-E21-0', '1-H02-0']) assert.equal(game.players[1].grave.filter(card => card.uid === uid).length, 1);
+});
+
+test('cascading Ouroboros deaths resolve in FIFO owner order', () => {
+  let n = 0;
+  let game = createGame('hotseat', () => n++ % 2 ? 0 : 0.9, undefined, ['C02', 'C01', 'E21', 'E34']);
+  game.phase = 'deploy';
+  game.players.forEach(player => Object.assign(player, { matter: 20, focus: 20, turns: 1 }));
+  game.units = [makeUnit({ uid: 'source', id: 'C02' }, 0, 6, 0), makeUnit({ uid: 'first', id: 'C01' }, 1, 12, 0), makeUnit({ uid: 'second', id: 'C01' }, 0, 13, 0)];
+  game.active = 1;
+  for (const card of ['1-E21-0', '1-E34-0']) game = applyAction(game, { type: 'play', card, target: 'first' });
+  game.active = 0;
+  game = applyAction(game, { type: 'play', card: '0-E21-0', target: 'second' });
+  game.units[1].damage = 4; game.units[2].damage = 4; game.phase = 'combat';
+  game = applyAction(game, { type: 'attack', unit: 'source', target: 'first', attackType: 'physical' }, () => 0);
+  assert.equal(game.pending?.owner, 1);
+  game = applyAction(game, { type: 'recover', card: 'first' });
+  assert.equal(game.pending?.kind, 'recover');
+  assert.equal(game.pending?.owner, 0);
+  game = applyAction(game, { type: 'recover', card: 'second' });
+  assert.equal(game.pending?.kind, 'reincarnate');
+  assert.equal(game.pending?.owner, 1);
+  game = applyAction(game, { type: 'reincarnate', choice: 'no' });
+  assert.equal(game.pending, undefined);
+  for (const [owner, uid] of [[1, 'first'], [1, '1-E21-0'], [1, '1-E34-0'], [0, 'second'], [0, '0-E21-0']] as const) {
+    assert.equal([...game.players[owner].hand, ...game.players[owner].grave].filter(card => card.uid === uid).length, 1);
+  }
+});
 
 test('Teleporter rolls once on entering Maneuver and only success avoids opportunity', () => {
   for (const face of [1, 3, 4, 6]) {

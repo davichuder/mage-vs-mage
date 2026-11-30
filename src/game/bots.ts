@@ -80,7 +80,9 @@ export function mediumObservation(game: Game): MediumObservation {
       ...(unit.evadeAttempts === undefined ? {} : { evadeAttempts: unit.evadeAttempts }),
       ...publicMovementTimers(unit.printed),
     })),
-    pending: pending ? pending.kind === 'reincarnate'
+    pending: pending ? pending.kind === 'recover'
+      ? { kind: pending.kind, cards: pending.cards.map(knownCard) }
+      : pending.kind === 'reincarnate'
       ? { kind: pending.kind, card: knownCard(pending.card) }
       : { kind: pending.kind, target: pending.target, ...(pending.kind === 'opportunity' ? { cell: pending.cell } : {}) }
       : undefined,

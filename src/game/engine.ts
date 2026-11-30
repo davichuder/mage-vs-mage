@@ -45,6 +45,7 @@ export interface Unit {
 export type Pending =
   | { kind: 'opportunity'; owner: Owner; target: string; cell: number }
   | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: Effect; attacker?: string }
+  | { kind: 'recover'; owner: Owner; cards: CardInstance[] }
   | { kind: 'reincarnate'; owner: Owner; card: CardInstance };
 
 export interface Roll { label: string; values: number[]; owners?: Owner[] }
@@ -59,13 +60,14 @@ export interface Game {
   log: { text: string; die?: number }[];
   pending?: Pending;
   reincarnations: { owner: Owner; card: CardInstance }[];
+  recoveries?: { owner: Owner; cards: CardInstance[] }[];
   winner?: Owner;
   lastRoll?: Roll;
   rolls?: Roll[];
 }
 
 export interface Action {
-  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'discard';
+  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'recover' | 'discard';
   choice?: string;
   card?: string;
   unit?: string;
@@ -288,6 +290,7 @@ export function legalActions(game: Game): Action[] {
     return opportunityAttackers(game, mover).map(unit => ({ type: 'opportunity', unit: unit.card.uid }));
   }
   if (pending?.kind === 'effect') return effectChoices(game, pending).map(effect => ({ type: 'effect', effect }));
+  if (pending?.kind === 'recover') return pending.cards.map(card => ({ type: 'recover', card: card.uid }));
   if (pending?.kind === 'reincarnate') {
     const player = game.players[pending.owner];
     return [{ type: 'reincarnate', choice: 'no' }, ...(player.matter >= 1 && player.focus >= 1 ? [{ type: 'reincarnate' as const, choice: 'yes' }] : [])];
@@ -329,6 +332,8 @@ export function checkVictory(game: Game, rng: Rng = Math.random): boolean {
   game.winner = winner;
   game.phase = 'finished';
   if (game.pending?.kind === 'reincarnate') game.players[game.pending.owner].grave.push(game.pending.card);
+  if (game.pending?.kind === 'recover') game.players[game.pending.owner].grave.push(...game.pending.cards);
+  for (const item of game.recoveries?.splice(0) ?? []) game.players[item.owner].grave.push(...item.cards);
   game.pending = undefined;
   for (const item of game.reincarnations.splice(0)) game.players[item.owner].grave.push(item.card);
   game.log.push({ text: `${game.players[winner].name} gana la partida.` });
@@ -414,13 +419,17 @@ function restoreMage(player: Player, equipment: CardId): void {
   }
 }
 
+function sendFallenCard(game: Game, owner: Owner, card: CardInstance): void {
+  if (CARDS[card.id].family === 'hybrid') game.reincarnations.push({ owner, card });
+  else game.players[owner].grave.push(card);
+}
+
 function destroy(game: Game, target: Unit): void {
   game.units = game.units.filter(unit => unit.card.uid !== target.card.uid);
   game.log.push({ text: `${CARDS[target.card.id].name} es destruido.` });
-  for (const card of [target.card, ...equippedItems(target)]) {
-    if (CARDS[card.id].family === 'hybrid') game.reincarnations.push({ owner: target.owner, card });
-    else game.players[target.owner].grave.push(card);
-  }
+  const cards = [target.card, ...equippedItems(target)];
+  if (hasEquipment(target, 'E21')) (game.recoveries ??= []).push({ owner: target.owner, cards });
+  else for (const card of cards) sendFallenCard(game, target.owner, card);
   for (const item of equippedItems(target)) {
     if (item.id === 'E11' || item.id === 'E22' || item.id === 'E36') restoreMage(game.players[target.owner], item.id);
   }
@@ -465,6 +474,8 @@ function strikeUnit(game: Game, attacker: Unit, target: Unit, amount: number): v
 
 function settle(game: Game): void {
   if (game.phase === 'finished' || game.pending) return;
+  const recovery = game.recoveries?.shift();
+  if (recovery) { game.pending = { kind: 'recover', ...recovery }; return; }
   while (game.reincarnations.length) {
     const item = game.reincarnations.shift()!;
     const player = game.players[item.owner];
@@ -725,6 +736,14 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
     }
     case 'attack': attack(next, action, rng); break;
     case 'effect': applyEffect(next, action.effect!, rng); break;
+    case 'recover': {
+      const pending = next.pending as Extract<Pending, { kind: 'recover' }>;
+      const card = pending.cards.find(item => item.uid === action.card)!;
+      next.players[pending.owner].hand.push(card);
+      for (const otherCard of pending.cards) if (otherCard.uid !== card.uid) sendFallenCard(next, pending.owner, otherCard);
+      next.pending = undefined;
+      break;
+    }
     case 'reincarnate': {
       const pending = next.pending as Extract<Pending, { kind: 'reincarnate' }>;
       const owner = next.players[pending.owner];
