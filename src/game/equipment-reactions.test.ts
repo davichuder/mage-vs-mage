@@ -23,6 +23,154 @@ function hit(game: ReturnType<typeof setup>, ...faces: number[]) {
   return applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => (faces[i++] - 0.5) / 6);
 }
 
+test('kill spirits reward actual enemy deaths and not Crown or False Promise rescues', () => {
+  for (const [gear, expected] of [['E04', [13, 12]], ['E19', [12, 13]], ['E32', [13, 13]]] as const) {
+    let game = setup('E17', gear);
+    Object.assign(game.players[0], { health: 12, sanity: 12 });
+    game.units[1].damage = 4;
+    game.units[1].printed = { 'false-promise': 2 };
+    game = hit(game, 1);
+    assert.deepEqual([game.players[0].health, game.players[0].sanity], [12, 12], gear);
+    game.units[0].attacked = false;
+    game = hit(game, 1);
+    assert.deepEqual([game.players[0].health, game.players[0].sanity], [12, 12], gear);
+    game.units[0].attacked = false;
+    game = hit(game, 1);
+    assert.deepEqual([game.players[0].health, game.players[0].sanity], expected, gear);
+    assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+  }
+});
+
+test('death blood restores its owner only on death, including lower bars and cap', () => {
+  for (const [gear, health, sanity, expected] of [
+    ['E11', 12, 12, [13, 12]], ['E22', 12, 12, [12, 13]],
+    ['E36', 12, 12, [13, 13]], ['E36', 10, 12, [12, 12]],
+    ['E36', 12, 10, [12, 12]], ['E36', 20, 20, [20, 20]],
+  ] as const) {
+    let game = setup(gear);
+    Object.assign(game.players[1], { health, sanity });
+    game.units[1].damage = 4;
+    game = hit(game, 1);
+    assert.deepEqual([game.players[1].health, game.players[1].sanity], expected, gear);
+    const occurrences = [...game.players[1].grave, ...game.reincarnations.map(item => item.card), ...(game.pending?.kind === 'reincarnate' ? [game.pending.card] : [])];
+    assert.equal(occurrences.filter(card => card.uid === `1-${gear}-0`).length, 1);
+  }
+});
+
+test('kill spirits reward real opportunity kills', () => {
+  for (const [gear, expected] of [['E04', [13, 12]], ['E19', [12, 13]], ['E32', [13, 13]]] as const) {
+    let game = setup('E03', gear);
+    Object.assign(game.players[0], { health: 12, sanity: 12 });
+    game.units[1].damage = 4;
+    game.active = 1; game.phase = 'move';
+    const move = legalActions(game).find(action => action.type === 'move' && action.unit === 'target')!;
+    game = applyAction(game, move);
+    const opportunity = legalActions(game).find(action => action.type === 'opportunity' && action.unit === 'source')!;
+    assert.ok(opportunity);
+    game = applyAction(game, opportunity, () => 0.5);
+    assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+    assert.deepEqual([game.players[0].health, game.players[0].sanity], expected, gear);
+  }
+});
+
+test('grenade cascades orthogonally without rewarding collateral or damaging diagonals', () => {
+  let game = setup('E34', 'E04');
+  Object.assign(game.players[0], { health: 12, sanity: 12 });
+  game.units[1].damage = 4;
+  const ally = makeUnit({ uid: 'ally', id: 'C01' }, 0, 13, 0);
+  ally.damage = 4;
+  ally.equipment = { uid: 'grenade2', id: 'E34' };
+  const chain = makeUnit({ uid: 'chain', id: 'C01' }, 1, 14, 0);
+  chain.damage = 4;
+  const diagonal = makeUnit({ uid: 'diagonal', id: 'C01' }, 1, 19, 0);
+  game.units.push(ally, chain, diagonal);
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'ally'), false);
+  assert.equal(game.units.some(unit => unit.card.uid === 'chain'), false);
+  assert.equal(game.units.find(unit => unit.card.uid === 'diagonal')?.damage, 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'source')?.damage, 1);
+  assert.deepEqual([game.players[0].health, game.players[0].sanity], [13, 12]);
+});
+
+test('Pishacha restores the lower bar and caps both bars', () => {
+  for (const [health, sanity, expected] of [[10, 12, [12, 12]], [12, 10, [12, 12]], [20, 20, [20, 20]]] as const) {
+    let game = setup('E03', 'E32');
+    Object.assign(game.players[0], { health, sanity });
+    game.units[1].damage = 4;
+    game = hit(game, 1);
+    assert.deepEqual([game.players[0].health, game.players[0].sanity], expected);
+  }
+});
+
+test('death blood and grenade wait for actual death and grenade respects rescue and diagonals', () => {
+  let game = setup('E34');
+  game.units[1].extraEquipment = [{ uid: 'blood', id: 'E11' }, { uid: 'crown', id: 'E17' }];
+  game.units[1].printed = { 'false-promise': 2 };
+  game.units[1].damage = 4;
+  game.players[1].health = 12;
+  const diagonal = makeUnit({ uid: 'diagonal', id: 'C01' }, 1, 19, 0);
+  const neighbor = makeUnit({ uid: 'neighbor', id: 'C01' }, 1, 13, 0);
+  neighbor.damage = 4;
+  neighbor.equipment = { uid: 'neighbor-crown', id: 'E17' };
+  const promised = makeUnit({ uid: 'promised', id: 'C01' }, 0, 18, 0);
+  promised.damage = 4;
+  promised.printed = { 'false-promise': 2 };
+  game.units.push(diagonal, neighbor, promised);
+  game = hit(game, 1);
+  assert.equal(game.players[1].health, 12);
+  assert.equal(game.units.find(unit => unit.card.uid === 'neighbor')?.damage, 4);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.players[1].health, 12);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.players[1].health, 13);
+  assert.equal(game.units.find(unit => unit.card.uid === 'diagonal')?.damage, 0);
+  assert.equal(game.units.find(unit => unit.card.uid === 'neighbor')?.damage, 4);
+  assert.equal(game.units.find(unit => unit.card.uid === 'neighbor')?.equipment, undefined);
+  assert.equal(game.players[1].grave.filter(card => card.uid === 'neighbor-crown').length, 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'promised')?.damage, 4);
+  assert.equal(game.units.find(unit => unit.card.uid === 'promised')?.printed?.doomed, 2);
+});
+
+test('a transferred grenade kill does not produce a phantom direct kill reward', () => {
+  let game = setup('E34', 'E04');
+  Object.assign(game.players[0], { health: 12, sanity: 12 });
+  game.units[1].damage = 4;
+  game.units[1].printed = { scapegoat: 2 };
+  const recipient = makeUnit({ uid: 'recipient', id: 'C01' }, 1, 18, 0);
+  recipient.damage = 4;
+  recipient.equipment = { uid: 'grenade', id: 'E34' };
+  game.units.push(recipient);
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+  assert.deepEqual([game.players[0].health, game.players[0].sanity], [12, 12]);
+  assert.equal(game.players[1].grave.filter(card => card.uid === 'target').length, 1);
+});
+
+test('a transfer grenade does not log a direct hit on the removed target', () => {
+  let game = setup('E14', 'E04');
+  game.units[1] = { ...game.units[1], card: { uid: 'target', id: 'N19' }, damage: 2 };
+  const recipient = makeUnit({ uid: 'recipient', id: 'C03' }, 1, 13, 0);
+  recipient.damage = 1;
+  recipient.equipment = { uid: 'grenade', id: 'E34' };
+  game.units.push(recipient, makeUnit({ uid: 'decoy', id: 'C01' }, 0, 18, 0));
+  game.active = 1;
+  game = applyAction(game, { type: 'attack', unit: 'target', target: 'decoy', attackType: 'physical' }, () => 3.5 / 6);
+  game = applyAction(game, { type: 'effect', effect: 'knights-promise' });
+
+  game.active = 0;
+  game.players[0].health = 12;
+  const logStart = game.log.length;
+  const result = hit(game, 1);
+  const entries = result.log.slice(logStart).map(entry => entry.text);
+  assert.ok(!result.units.some(unit => unit.card.uid === 'target'));
+  assert.equal(result.players[0].health, 12);
+  assert.equal(result.units.find(unit => unit.card.uid === 'source')?.damage, 0);
+  assert.ok(entries.includes('Cerbero es destruido.'));
+  assert.ok(!entries.some(text => text.endsWith(' de daño a Cerbero.')));
+});
+
 test('Thorn Plate reflects one damage after surviving an ordinary hit', () => {
   const game = hit(setup('E10'), 1);
   assert.equal(game.units.find(unit => unit.card.uid === 'target')?.damage, 2);

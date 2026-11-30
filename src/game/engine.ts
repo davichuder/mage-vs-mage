@@ -395,12 +395,29 @@ function discardRandom(game: Game, owner: Owner, highest: boolean, rng: Rng): vo
   game.log.push({ text: `${player.name} descarta ${CARDS[selected.id].name}${highest ? ' por crítico mental' : ' por Amnesia'}.` });
 }
 
+function restoreMage(player: Player, equipment: CardId): void {
+  if (equipment === 'E04' || equipment === 'E11') player.health = Math.min(20, player.health + 1);
+  else if (equipment === 'E19' || equipment === 'E22') player.sanity = Math.min(20, player.sanity + 1);
+  else if (equipment === 'E32' || equipment === 'E36') {
+    const delta = Math.sign(player.health - player.sanity);
+    player.health = Math.min(20, player.health + 1 - delta);
+    player.sanity = Math.min(20, player.sanity + 1 + delta);
+  }
+}
+
 function destroy(game: Game, target: Unit): void {
   game.units = game.units.filter(unit => unit.card.uid !== target.card.uid);
   game.log.push({ text: `${CARDS[target.card.id].name} es destruido.` });
   for (const card of [target.card, ...equippedItems(target)]) {
     if (CARDS[card.id].family === 'hybrid') game.reincarnations.push({ owner: target.owner, card });
     else game.players[target.owner].grave.push(card);
+  }
+  for (const item of equippedItems(target)) {
+    if (item.id === 'E11' || item.id === 'E22' || item.id === 'E36') restoreMage(game.players[target.owner], item.id);
+  }
+  if (hasEquipment(target, 'E34')) {
+    const nearby = game.units.filter(unit => adjacent(unit.cell, target.cell));
+    for (const unit of nearby) if (unitById(game, unit.card.uid)) damageUnit(game, unit, 1);
   }
 }
 
@@ -425,6 +442,16 @@ function damageUnit(game: Game, target: Unit, amount: number): void {
     target.printed.doomed = game.players[target.owner].turns + 1;
     game.log.push({ text: `${CARDS[target.card.id].name} sobrevive con 1 RES por Falsa promesa y queda condenada.` });
   } else destroy(game, target);
+}
+
+function strikeUnit(game: Game, attacker: Unit, target: Unit, amount: number): void {
+  if (!unitById(game, target.card.uid)) return;
+  damageUnit(game, target, amount);
+  if (amount > 0 && attacker.owner !== target.owner && !unitById(game, target.card.uid)) {
+    for (const item of equippedItems(attacker)) {
+      if (item.id === 'E04' || item.id === 'E19' || item.id === 'E32') restoreMage(game.players[attacker.owner], item.id);
+    }
+  }
 }
 
 function settle(game: Game): void {
@@ -531,7 +558,7 @@ function ordinaryEvades(game: Game, attacker: Unit, target: Unit, result: number
   return hiisiEvades(game, target, false, result, rng);
 }
 
-function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { dealt: number; applied: number } {
+function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { dealt: number; applied?: number } {
   if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
     delete target.printed.guard;
     amount--;
@@ -540,7 +567,8 @@ function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { 
   if (amount > 0 && target.printed?.spotlight !== undefined) amount++;
   const dealt = amount;
   amount = redistributeHit(game, target, attacker, amount);
-  damageUnit(game, target, amount);
+  if (!unitById(game, target.card.uid)) return { dealt };
+  strikeUnit(game, attacker, target, amount);
   if (amount > 0 && unitById(game, attacker.card.uid)) {
     const survived = !!unitById(game, target.card.uid);
     if (survived && hasEquipment(target, 'E10')) damageUnit(game, attacker, 1);
@@ -571,7 +599,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   attacker.attacked = true;
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const dodged = !!target && ordinaryEvades(game, attacker, target, result, rng);
-  let amount = physical + mental;
+  let amount: number | undefined = physical + mental;
   let dealt = 0;
   if (target) {
     const sameLine = row(attacker.cell) === row(target.cell) || attacker.cell % 6 === target.cell % 6;
@@ -587,7 +615,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
       const secondary = attackDamage(attacker, behind, action.attackType!, result === 6);
       const hit = directHit(game, attacker, behind, secondary.physical + secondary.mental);
       dealt += hit.dealt;
-      game.log.push({ text: `Flecha Perforante: ${hit.applied} de daño a ${CARDS[behind.card.id].name}.` });
+      if (hit.applied !== undefined) game.log.push({ text: `Flecha Perforante: ${hit.applied} de daño a ${CARDS[behind.card.id].name}.` });
     }
   }
   else {
@@ -598,7 +626,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   }
   if (dealt > 0 && hasEquipment(attacker, 'E28') && unitById(game, attacker.card.uid)) attacker.damage = Math.max(0, attacker.damage - 1);
   if (dodged) { checkVictory(game, rng); return; }
-  game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
+  if (amount !== undefined) game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
   if (result === 6 && criticalType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
   if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
@@ -677,7 +705,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       const mover = unitById(next, pending.target)!;
       const result = die(next, `Oportunidad de ${CARDS[unitById(next, action.unit)!.card.id].name}`, rng, pending.owner);
       next.pending = undefined;
-      if (result >= 3 && !hiisiEvades(next, mover, hasEquipment(unitById(next, action.unit)!, 'E13'), result, rng)) damageUnit(next, mover, 1);
+      if (result >= 3 && !hiisiEvades(next, mover, hasEquipment(unitById(next, action.unit)!, 'E13'), result, rng)) strikeUnit(next, unitById(next, action.unit)!, mover, 1);
       completeMove(next, pending.target, pending.cell);
       break;
     }
