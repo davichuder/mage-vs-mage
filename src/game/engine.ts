@@ -1,5 +1,5 @@
 import { CARDS, makeDeck } from './cards.ts';
-import type { AttackType, CardInstance } from './cards.ts';
+import type { AttackType, CardId, CardInstance } from './cards.ts';
 
 export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
@@ -119,9 +119,9 @@ export function makeUnit(card: CardInstance, owner: Owner, cell: number, bornOn:
   return { card, owner, cell, bornOn, damage: 0, resPenalty: 0, moved: false, attacked: false };
 }
 
-export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string]): Game {
+export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string], recipe?: readonly CardId[]): Game {
   const makePlayer = (owner: Owner): Player => {
-    const deck = shuffle(makeDeck(owner), rng);
+    const deck = shuffle(makeDeck(owner, recipe), rng);
     return {
       name: playerNames?.[owner]?.trim().slice(0, 30) || (owner === 0 ? 'Mago del Sur' : mode === 'bot' ? 'Bot aleatorio' : 'Mago del Norte'),
       health: 20, sanity: 20, matter: 0, focus: 0, turns: 0, delirium: 0, scrapped: false,

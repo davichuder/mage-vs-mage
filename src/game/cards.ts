@@ -33,8 +33,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 
 export interface CardInstance { uid: string; id: CardId }
 
-export function makeDeck(owner: number): CardInstance[] {
-  return Object.values(CARDS).flatMap(card =>
-    Array.from({ length: card.copies }, (_, copy) => ({ uid: `${owner}-${card.id}-${copy}`, id: card.id })),
-  );
+export function makeDeck(owner: number, recipe: readonly CardId[] = Object.values(CARDS).flatMap(card => Array<CardId>(card.copies).fill(card.id))): CardInstance[] {
+  const counts: Partial<Record<CardId, number>> = {};
+  return recipe.map(id => { const copy = counts[id] ?? 0; counts[id] = copy + 1; return { uid: `${owner}-${id}-${copy}`, id }; });
 }

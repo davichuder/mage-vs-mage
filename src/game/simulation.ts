@@ -55,6 +55,7 @@ export interface SimulationOptions {
   shouldCancel?: () => boolean;
   onProgress?: (snapshot: MatchSnapshot) => void;
   chooseAction?: (game: Game, bot: BotDifficulty, rng: Rng) => Action | undefined;
+  recipe?: readonly CardId[];
 }
 
 export async function simulateMatch(job: MatchJob, options: SimulationOptions = {}): Promise<MatchRecord> {
@@ -63,7 +64,7 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
   if (!Number.isInteger(yieldEvery) || yieldEvery < 1) throw new Error('Invalid yield interval');
   if (job.bots.length !== 2 || !job.bots.every(validBot)) throw new Error('Invalid bot pairing');
   const rng = seededRng(job.seed), botRng = seededRng(job.seed ^ 0xa5a5a5a5);
-  const game = createGame('bot', rng, [job.bots[0], job.bots[1]]);
+  const game = createGame('bot', rng, [job.bots[0], job.bots[1]], options.recipe);
   const stats = createMatchStats(game);
   let current = game;
   const finish = (status: MatchRecord['status'], error?: string): MatchRecord => ({

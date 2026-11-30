@@ -7,6 +7,7 @@ import { describe } from './statistics.ts';
 import { planBatch, simulateMatch, summarizeBot } from './simulation.ts';
 import type { MatchJob, MatchRecord } from './simulation.ts';
 import { beginSession, receive, requestCancel } from './batch-session.ts';
+import { originalDeck } from '../../tests/original-deck.fixture.ts';
 
 test('independent S2: totals, reproducibility, swapped sides and rejection', () => {
   for (const n of [30, 96, 384] as const) {
@@ -23,6 +24,23 @@ test('independent S2: totals, reproducibility, swapped sides and rejection', () 
     }
   }
   assert.throws(() => planBatch({ gamesPerPair: 30, seed: -1 }), { message: 'Invalid seed' });
+});
+
+test('simulation uses the supplied recipe for both players', async () => {
+  const recipe = originalDeck.filter(id => id !== 'C01');
+  const job: MatchJob = { index: 0, seed: 9, bots: ['easy', 'medium'] };
+  const observed: string[][] = [];
+  const result = await simulateMatch(job, {
+    recipe,
+    maxActions: 1,
+    chooseAction(game, bot, rng) {
+      observed.push(...game.players.map(player => [...player.hand, ...player.deck].map(card => card.id).sort()));
+      return chooseBotAction(game, bot, rng);
+    },
+  });
+  assert.equal(result.status, 'limited');
+  const expected = [...recipe].sort();
+  assert.deepEqual(observed, [expected, expected]);
 });
 
 test('independent S1/S4/S5/S6: actual dispatch, statistics and non-results', async () => {
