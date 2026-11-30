@@ -249,7 +249,7 @@ function commandPanel(): string {
   let content = '';
   if (state.phase === 'finished') {
     const result = matchSnapshot(state, stats!);
-    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><p>Turnos: ${result.turns} · Comenzó: ${escape(result.players[result.first].name)}</p>${result.players.map(player => `<section><h3>${escape(player.name)}</h3><p>Vida: ${player.health} · Cordura: ${player.sanity}<br>Invocadas: ${player.summoned} · Criaturas propias destruidas: ${player.destroyed}</p></section>`).join('')}<button class="btn btn-primary" data-restart>Nueva partida</button></div>`;
+    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><p>Turnos: ${result.turns} · Comenzó: ${escape(result.players[result.first].name)}</p>${result.players.map(player => `<section><h3>${escape(player.name)}</h3><p>Vida: ${player.health} · Cordura: ${player.sanity}<br>Invocadas: ${player.summoned} · Criaturas propias destruidas: ${player.destroyed}</p></section>`).join('')}<button class="btn btn-primary" data-restart>Nueva partida</button><button class="btn btn-ghost mt-2" data-exit>Salir</button></div>`;
   } else if (busy) {
     content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label>Velocidad <select class="select" data-spectator-speed><option value="1200" ${spectatorDelay === 1200 ? 'selected' : ''}>Lenta</option><option value="500" ${spectatorDelay === 500 ? 'selected' : ''}>Normal</option><option value="50" ${spectatorDelay === 50 ? 'selected' : ''}>Rápida</option></select></label></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
   } else if (state.pending?.kind === 'opportunity') {
@@ -515,6 +515,35 @@ function scheduleBot(): void {
   }, spectator ? spectatorDelay : phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
 }
 
+function exitMatch(): void {
+  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
+  app.querySelector<HTMLElement>('[data-start="bot"]')?.focus();
+}
+
+function confirmExit(): void {
+  const sheet = document.createElement('dialog');
+  sheet.className = 'modal';
+  sheet.setAttribute('aria-labelledby', 'exit-title');
+  sheet.setAttribute('aria-describedby', 'exit-warning');
+  sheet.innerHTML = `<div class="modal-box decision-sheet">
+    <h2 id="exit-title">¿Abandonar la partida?</h2>
+    <p id="exit-warning">Si vuelves al inicio, la partida actual no se guardará.</p>
+    <form method="dialog" class="modal-action flex-wrap">
+      <button class="btn" value="stay" autofocus>Seguir jugando</button>
+      <button class="btn btn-error" value="leave">Abandonar partida</button>
+    </form>
+  </div>`;
+  sheet.addEventListener('close', () => {
+    sheet.remove();
+    if (sheet.returnValue === 'leave') exitMatch();
+    else scheduleBot();
+  }, { once: true });
+  document.body.append(sheet);
+  sheet.showModal();
+  clearTimeout(botTimer);
+  cancelBotWorker();
+}
+
 function dialog(title: string, contents: string): void {
   document.querySelector('#reference-dialog')?.remove();
   const sheet = document.createElement('dialog');
@@ -611,8 +640,8 @@ app.addEventListener('click', event => {
     return;
   }
   if (('exit' in element.dataset || 'home' in element.dataset) && game) {
-    if (game.phase !== 'finished' && !window.confirm('¿Volver al inicio? La partida no se guardará.')) return;
-    cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render(); return;
+    if (game.phase === 'finished') exitMatch(); else confirmExit();
+    return;
   }
   if (spectator && 'spectatorPause' in element.dataset) {
     spectatorPaused = !spectatorPaused; spectatorStep = false;

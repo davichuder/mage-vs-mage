@@ -4,7 +4,9 @@ Choose **Observar bots** on the start screen, select a difficulty for each side,
 
 Use **Pausar** and **Reanudar** to control playback. While paused, **Avanzar una acción** commits one action, including a reaction or an automatic phase transition. The speed selector controls the delay between actions. Dice are recorded in the public chronicle without interrupting spectator playback.
 
-Very Hard uses the same isolated worker and legal-action validation as the ordinary bot opponent. If the worker fails or times out, the interface reports that Hard was used for that decision. Restarting or leaving cancels the pending worker.
+Very Hard uses the same isolated worker and legal-action validation as the ordinary bot opponent. If the worker fails or times out, the interface reports that Hard was used for that decision. Restarting cancels the pending worker.
+
+In an unfinished duel, **Salir** or the game logo opens a confirmation and suspends bot decisions. Choose **Seguir jugando** or press Escape to keep playing; a spectator duel that was already paused stays paused. **Abandonar partida** returns to the start screen without saving. In the result dialog, **Salir** returns to the start screen without confirmation.
 
 All match modes show an individual result: winner, total turns, actual initiative winner, final health and sanity, summoned creatures and each player's own creatures destroyed. Counts follow committed transitions, not speculative bot searches. Batch distributions belong to the separate bot laboratory.
 
