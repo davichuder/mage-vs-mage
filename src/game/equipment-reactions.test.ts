@@ -103,3 +103,70 @@ test('Needle bypasses Hiisi on opportunity without spending a defense roll', () 
   assert.equal(game.units[1].evadeAttempts, undefined);
   assert.equal(game.units[1].cell, move.cell);
 });
+
+test('Crown consumes its exact UID before False Promise, preserving other slots and effective RES', () => {
+  let game = setup('E17');
+  game.units[1].extraEquipment = [{ uid: 'core', id: 'E09' }, { uid: 'heart', id: 'E29' }];
+  game.units[1].resPenalty = 7;
+  game.units[1].printed = { 'false-promise': 2, guard: 2 };
+  game = hit(game, 1);
+  assert.equal(game.units[1].damage, 0);
+  assert.equal(game.units[1].resPenalty, 6);
+  assert.deepEqual(game.units[1].extraEquipment?.map(item => item.uid), ['core', 'heart']);
+  assert.deepEqual(game.players[1].grave.filter(card => card.id === 'E17').map(card => card.uid), ['1-E17-0']);
+  assert.equal(game.units[1].printed?.['false-promise'], 2);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.units[1].printed?.doomed, 2);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+});
+
+test('a Condenada creature cannot be rescued by a newly equipped Crown', () => {
+  let game = setup('E17');
+  game.units[1].printed = { doomed: 2 };
+  game.units[1].damage = 4;
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+  assert.equal(game.players[1].grave.filter(card => card.uid === '1-E17-0').length, 1);
+});
+
+test('Crown in an extra slot rescues from lethal opportunity without losing the other item', () => {
+  let game = setup('E17');
+  const target = game.units[1];
+  target.extraEquipment = [target.equipment!];
+  target.equipment = { uid: 'core', id: 'E09' };
+  target.damage = 6;
+  game.active = 1; game.phase = 'move';
+  const move = legalActions(game).find(action => action.type === 'move' && action.unit === 'target')!;
+  game = applyAction(game, move);
+  game = applyAction(game, { type: 'opportunity', unit: 'source' }, () => 0.5);
+  assert.equal(game.units[1].damage, 6);
+  assert.equal(game.units[1].equipment?.uid, 'core');
+  assert.deepEqual(game.units[1].extraEquipment, []);
+  assert.equal(game.players[1].grave.filter(card => card.uid === '1-E17-0').length, 1);
+});
+
+test('Proyección spends Crown without reincarnation until the hybrid actually dies', () => {
+  let game = setup('E17');
+  game.units[1].card.id = 'H01';
+  game.units[1].damage = 1;
+  game.phase = 'deploy';
+  game.players[0].hand.push({ uid: 'projection', id: 'H03' });
+  game = applyAction(game, { type: 'play', card: 'projection', source: 0, target: 'target' });
+  assert.equal(game.units[1].damage, 2);
+  assert.equal(game.units[1].equipment, undefined);
+  assert.equal(game.pending, undefined);
+  assert.deepEqual(game.reincarnations, []);
+  const crown = [{ uid: '1-E17-0', id: 'E17' }];
+  assert.deepEqual(game.players[1].grave, crown);
+  game.phase = 'combat';
+  game = hit(game, 1);
+  assert.deepEqual(game.pending, { kind: 'reincarnate', owner: 1, card: { uid: 'target', id: 'H01' } });
+  const { matter, focus } = game.players[1];
+  game = applyAction(game, { type: 'reincarnate', choice: 'yes' }, () => 0);
+  assert.deepEqual(game.players[1].deck.at(-1), { uid: 'target', id: 'H01' });
+  assert.deepEqual(game.players[1].grave, crown);
+  assert.deepEqual([game.players[1].matter, game.players[1].focus], [matter - 1, focus - 1]);
+});

@@ -407,6 +407,16 @@ function destroy(game: Game, target: Unit): void {
 function damageUnit(game: Game, target: Unit, amount: number): void {
   target.damage += amount;
   if (remainingRes(target) > 0) return;
+  const crown = equippedItems(target).find(item => item.id === 'E17');
+  if (target.printed?.doomed === undefined && crown) {
+    game.players[target.owner].grave.push(crown);
+    if (target.equipment?.uid === crown.uid) delete target.equipment;
+    else target.extraEquipment = target.extraEquipment?.filter(item => item.uid !== crown.uid);
+    const maximum = remainingRes(target) + target.damage;
+    target.resPenalty -= Math.max(0, 1 - maximum);
+    target.damage = remainingRes(target) + target.damage - 1;
+    return;
+  }
   if (target.printed?.doomed === undefined && target.printed?.['false-promise'] !== undefined) {
     delete target.printed['false-promise'];
     const maximum = remainingRes(target) + target.damage;
