@@ -29,4 +29,5 @@ export interface MediumObservation extends BotObservation {
   readonly players: [PublicBotPlayer, PublicBotPlayer];
   readonly units: Unit[];
   readonly pending?: { kind: Pending['kind']; target?: string; cell?: number; card?: CardInstance; cards?: CardInstance[] };
+  readonly chain?: { repeats: number; nextRoll?: number };
 }

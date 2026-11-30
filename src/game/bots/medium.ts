@@ -80,6 +80,9 @@ function utility(action: Action, view: MediumObservation): number {
     return sum + Math.max(0, cardValue(instance, view)) / (1 + deficit);
   }, 0);
   if (action.type === 'end') return 0;
+  if (action.type === 'finish-chain') return 0;
+  if (action.type === 'roll-chain') return 2;
+  if (action.type === 'choose-chain') return action.choice === 'E20' ? 1.5 : 2;
   if (action.type === 'recharge') {
     const matter = player.matter + (action.choice === 'matter' ? 2 : action.choice === 'both' ? 1 : 0);
     const focus = player.focus + (action.choice === 'focus' ? 2 : action.choice === 'both' ? 1 : 0);
