@@ -93,8 +93,8 @@ test('mental weapon and helmet apply to their channel and H02 keeps legacy choic
   assert.equal(game.units[1].damage, 4);
 });
 
-test('incomplete spear and reactive equipment remain unsupported', () => {
-  for (const id of ['E05', 'E06', 'E13', 'E15', 'E17', 'E36']) assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), /Unsupported card/);
+test('incomplete reactive equipment remains unsupported', () => {
+  for (const id of ['E05', 'E13', 'E15', 'E17', 'E36']) assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), /Unsupported card/);
 });
 
 test('public observations copy every equipped UID and active bonus without private fields', () => {

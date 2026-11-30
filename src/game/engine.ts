@@ -220,11 +220,11 @@ function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>
   if (pending.attackType === 'physical') {
     if (!target) return [];
     const back = target.cell + (target.owner === 0 ? -6 : 6);
-    const effects: Effect[] = ['bleed', 'rend'];
-    if (back >= 0 && back < 24 && !game.units.some(unit => unit.cell === back)) effects.unshift('push');
+    const effects: Effect[] = hasEquipment(target, 'E25') ? ['rend'] : ['bleed', 'rend'];
+    if (!hasEquipment(target, 'E08') && back >= 0 && back < 24 && !game.units.some(unit => unit.cell === back)) effects.unshift('push');
     return eligible(effects);
   }
-  if (target) return eligible(['vertigo']);
+  if (target) return eligible(hasEquipment(target, 'E24') ? [] : ['vertigo']);
   const victim = game.players[other(pending.owner)];
   return eligible(victim.hand.length ? ['amnesia', 'delirium'] : ['delirium']);
 }
@@ -504,7 +504,7 @@ export function attackDamage(attacker: Unit, target: Unit | undefined, type: Att
   const mythic = hasEquipment(attacker, 'E31') ? attacker.moved ? 1 : 2 : 0;
   let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic + (critical && criticalType === 'physical' ? 2 : 0);
   let mental = (type === 'mental' ? base : 0) + Number(hasEquipment(attacker, 'E18')) + mythic;
-  if (target) {
+  if (target && !hasEquipment(attacker, 'E06')) {
     physical = Math.max(0, physical - Number(hasEquipment(target, 'E03')) - Number(hasEquipment(target, 'E26')));
     mental = Math.max(0, mental - Number(hasEquipment(target, 'E16')) - Number(hasEquipment(target, 'E26')));
   }
@@ -521,7 +521,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   let amount = physical + mental;
   if (target) {
-    if (amount > 0 && target.printed?.guard !== undefined) {
+    if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
       delete target.printed.guard;
       amount--;
       game.log.push({ text: 'Guardia reduce el daño en 1.' });
