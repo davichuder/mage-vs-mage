@@ -1,4 +1,4 @@
-import { CARDS } from './cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardId } from './cards.ts';
 import { decisionOwner } from './engine.ts';
 import type { Action, Game, Owner } from './engine.ts';

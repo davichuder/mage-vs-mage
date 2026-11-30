@@ -54,7 +54,7 @@ let returnFocusKey: string | undefined;
 
 const names = { body: 'Cuerpo', mind: 'Mente', hybrid: 'Híbrida' };
 const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', finished: 'Partida terminada' };
-const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio' };
+const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación' };
 const effectHelp: Record<Effect, string> = {
   push: 'Desplaza una casilla hacia la Retaguardia de su dueño. No provoca oportunidad.',
   bleed: 'Su próximo movimiento voluntario en su próximo turno causa 1 de daño, incluso Astral. No se acumula.',
@@ -62,6 +62,8 @@ const effectHelp: Record<Effect, string> = {
   amnesia: 'El Mago atacado descarta una carta aleatoria de su mano.',
   vertigo: 'Impide moverse, atacar y dar oportunidad hasta terminar su próximo turno.',
   delirium: 'Pierde 2 de Cordura al inicio de sus próximos dos turnos. Reaplicarlo renueva, no acumula.',
+  anchor: 'Impide el movimiento Astral durante la próxima Maniobra; Astral innato pasa a MOV 1.',
+  overstimulate: 'Aumenta en 1 el MOV normal durante la próxima Maniobra propia.',
 };
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -80,6 +82,7 @@ function cost(card: CardDefinition): string {
 }
 
 function icon(kind: 'attack' | 'move' | 'blocked' | 'heart' | 'sword' | 'brain' | Effect): string {
+  if (kind === 'anchor' || kind === 'overstimulate') kind = 'move';
   const paths = {
     attack: '<path d="m4 3 7 7-3 3-7-7V3h3Zm16 0-7 7 3 3 7-7V3h-3ZM4 20l5-5m6 0 5 5M3 15l6 6m6 0 6-6"/>',
     move: '<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',

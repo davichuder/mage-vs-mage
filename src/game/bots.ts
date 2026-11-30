@@ -1,5 +1,5 @@
 import { decisionOwner, legalActions } from './engine.ts';
-import type { Action, Game, Rng } from './engine.ts';
+import type { Action, Game, Rng, Unit } from './engine.ts';
 import type { CardInstance } from './cards.ts';
 import { chooseEasyAction } from './bots/easy.ts';
 import { chooseMediumAction } from './bots/medium.ts';
@@ -43,6 +43,16 @@ export function chooseBotAction(game: Game, difficulty: BotDifficulty, rng: Rng 
 
 const knownCard = ({ uid, id }: CardInstance): CardInstance => ({ uid, id });
 
+function publicMovementTimers(state: Unit['printed']): { printed?: Unit['printed'] } {
+  if (!state) return {};
+  const { anchor, overstimulate } = state;
+  if (typeof anchor !== 'number' && typeof overstimulate !== 'number') return {};
+  return { printed: {
+    ...(typeof anchor === 'number' ? { anchor } : {}),
+    ...(typeof overstimulate === 'number' ? { overstimulate } : {}),
+  } };
+}
+
 export function mediumObservation(game: Game): MediumObservation {
   const owner = decisionOwner(game);
   const pending = game.pending;
@@ -60,6 +70,7 @@ export function mediumObservation(game: Game): MediumObservation {
       damage: unit.damage, resPenalty: unit.resPenalty, moved: unit.moved, attacked: unit.attacked,
       stunUntil: unit.stunUntil, bleedOn: unit.bleedOn,
       equipment: unit.equipment ? knownCard(unit.equipment) : undefined,
+      ...publicMovementTimers(unit.printed),
     })),
     pending: pending ? pending.kind === 'reincarnate'
       ? { kind: pending.kind, card: knownCard(pending.card) }

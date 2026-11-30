@@ -1,4 +1,4 @@
-import { CARDS } from '../cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
 import type { CardInstance } from '../cards.ts';
 import { attackActions, column, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
 import type { MediumObservation } from './types.ts';

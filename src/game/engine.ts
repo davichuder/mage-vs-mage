@@ -1,10 +1,10 @@
-import { CARDS, makeDeck } from './cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS, makeDeck } from './cards.ts';
 import type { AttackType, CardId, CardInstance } from './cards.ts';
 
 export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
 export type Rng = () => number;
-export type Effect = 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium';
+export type Effect = 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'anchor' | 'overstimulate';
 
 export interface Player {
   name: string;
@@ -33,11 +33,12 @@ export interface Unit {
   stunUntil?: number;
   bleedOn?: number;
   equipment?: CardInstance;
+  printed?: Partial<Record<'anchor' | 'overstimulate', number>>;
 }
 
 export type Pending =
   | { kind: 'opportunity'; owner: Owner; target: string; cell: number }
-  | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType }
+  | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: 'anchor' | 'overstimulate'; attacker?: string }
   | { kind: 'reincarnate'; owner: Owner; card: CardInstance };
 
 export interface Roll { label: string; values: number[]; owners?: Owner[] }
@@ -163,7 +164,8 @@ function freeCells(game: Game, inRow?: number): number[] {
 }
 
 export function movementPaths(game: Game, unit: Unit): number[][] {
-  const movement = CARDS[unit.card.id].mov!;
+  const base = CARDS[unit.card.id].mov!;
+  const movement = unit.printed?.anchor !== undefined && base === 'astral' ? 1 : base;
   if (movement === 'astral') {
     const enemy = other(unit.owner);
     const frontEmpty = !game.units.some(piece => row(piece.cell) === front(enemy));
@@ -171,7 +173,7 @@ export function movementPaths(game: Game, unit: Unit): number[][] {
       row(cell) === rear(unit.owner) || row(cell) === front(unit.owner) || row(cell) === front(enemy) || (frontEmpty && row(cell) === rear(enemy)),
     ).map(cell => [cell]);
   }
-  const limit = movement;
+  const limit = movement + Number(unit.printed?.overstimulate !== undefined && !unit.attacked);
   const destinations = new Map<number, number[]>();
   function visit(cell: number, path: number[]) {
     if (path.length >= limit) return;
@@ -189,12 +191,14 @@ export function movementPaths(game: Game, unit: Unit): number[][] {
 }
 
 export function opportunityAttackers(game: Pick<Game, 'units'> & { players: readonly { turns: number }[] }, mover: Unit): Unit[] {
-  if (![1, 2].includes(row(mover.cell)) || CARDS[mover.card.id].mov === 'astral') return [];
+  if (![1, 2].includes(row(mover.cell)) || (CARDS[mover.card.id].mov === 'astral' && mover.printed?.anchor === undefined)) return [];
   return game.units.filter(unit => unit.owner !== mover.owner && adjacent(unit.cell, mover.cell) && enabled(game, unit));
 }
 
 function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>): Effect[] {
   const target = unitById(game, pending.target);
+  if (pending.printedEffect === 'anchor') return target && target.owner !== pending.owner ? ['anchor'] : [];
+  if (pending.printedEffect === 'overstimulate') return unitById(game, pending.attacker) ? ['overstimulate'] : [];
   if (pending.attackType === 'physical') {
     if (!target) return [];
     const back = target.cell + (target.owner === 0 ? -6 : 6);
@@ -336,6 +340,10 @@ function cleanup(game: Game): void {
   for (const unit of game.units.filter(unit => unit.owner === game.active)) {
     if (unit.stunUntil !== undefined && unit.stunUntil <= player.turns) delete unit.stunUntil;
     if (unit.bleedOn !== undefined && unit.bleedOn <= player.turns) delete unit.bleedOn;
+    if (unit.printed) {
+      for (const effect of ['anchor', 'overstimulate'] as const) if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
+      if (!Object.keys(unit.printed).length) delete unit.printed;
+    }
   }
   game.phase = 'discard';
 }
@@ -438,10 +446,10 @@ function attack(game: Game, action: Action, rng: Rng): void {
   game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
   if (result === 6 && action.attackType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
-  if (result >= 3 && result <= 5) {
-    const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType! };
+  if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
+    const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
-    if (target && !unitById(game, target.card.uid)) return;
+    if (target && !unitById(game, target.card.uid) && card.attackEffect !== 'overstimulate') return;
     if (effectChoices(game, effect).length) game.pending = effect;
   }
 }
@@ -450,6 +458,11 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
   const pending = game.pending as Extract<Pending, { kind: 'effect' }>;
   const target = unitById(game, pending.target);
   game.pending = undefined;
+  if (effect === 'anchor' && target) (target.printed ??= {}).anchor = game.players[target.owner].turns + 1;
+  if (effect === 'overstimulate') {
+    const attacker = unitById(game, pending.attacker)!;
+    (attacker.printed ??= {}).overstimulate = game.players[attacker.owner].turns + 1;
+  }
   if (target) {
     if (effect === 'push') target.cell += target.owner === 0 ? -6 : 6;
     if (effect === 'bleed') target.bleedOn = game.players[target.owner].turns + 1;
@@ -459,7 +472,7 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
     if (effect === 'amnesia') discardRandom(game, other(pending.owner), false, rng);
     if (effect === 'delirium') game.players[other(pending.owner)].delirium = 2;
   }
-  const names = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio' };
+  const names = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación' };
   game.log.push({ text: `${names[effect]} aplicado.` });
 }
 

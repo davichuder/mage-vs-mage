@@ -1,4 +1,4 @@
-import { CARDS } from './cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardDefinition, CardId, CardInstance } from './cards.ts';
 
 export function publicZone(

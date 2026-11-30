@@ -4,7 +4,7 @@ import { applyAction, createGame, decisionOwner } from './engine.ts';
 import type { Action, Game, Owner, Rng } from './engine.ts';
 import { createMatchStats, describe, matchSnapshot, trackTransition } from './statistics.ts';
 import type { MatchSnapshot } from './statistics.ts';
-import { CARDS } from './cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardId } from './cards.ts';
 
 export interface BatchConfig {

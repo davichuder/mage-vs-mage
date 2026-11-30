@@ -1,6 +1,9 @@
+import { MYTHIC_CREATURES } from './mythic-creatures.ts';
+
 export type Family = 'body' | 'mind' | 'hybrid';
 export type AttackType = 'physical' | 'mental';
-export type CardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
+export type LegacyCardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
+export type CardId = LegacyCardId | `N${number}`;
 
 export interface CardDefinition {
   id: CardId;
@@ -14,6 +17,7 @@ export interface CardDefinition {
   res?: number;
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
+  attackEffect?: 'anchor' | 'overstimulate';
   text: string;
 }
 
@@ -31,9 +35,19 @@ export const CARDS: Record<CardId, CardDefinition> = {
   H03: { id: 'H03', name: 'Proyección', family: 'hybrid', kind: 'spell', matter: 2, focus: 2, copies: 2, text: 'Hace 2 de daño a una criatura enemiga de cualquier Vanguardia y 2 a la Cordura de su Mago. Simultáneo, sin dado. El daño vinculado ignora bloqueos.' },
 };
 
+export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
+  ...CARDS,
+  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect === 'anchor' || card.attackEffect === 'overstimulate').map(card => [card.id, card as CardDefinition])),
+};
+
 export interface CardInstance { uid: string; id: CardId }
 
 export function makeDeck(owner: number, recipe: readonly CardId[] = Object.values(CARDS).flatMap(card => Array<CardId>(card.copies).fill(card.id))): CardInstance[] {
   const counts: Partial<Record<CardId, number>> = {};
-  return recipe.map(id => { const copy = counts[id] ?? 0; counts[id] = copy + 1; return { uid: `${owner}-${id}-${copy}`, id }; });
+  return recipe.map(id => {
+    if (!Object.hasOwn(PLAYABLE_CARD_BY_ID, id)) throw new Error(`Unsupported card: ${id}`);
+    const copy = counts[id] ?? 0;
+    counts[id] = copy + 1;
+    return { uid: `${owner}-${id}-${copy}`, id };
+  });
 }

@@ -1,4 +1,4 @@
-import { CARDS } from '../cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
 import { applyAction, decisionOwner, legalActions, opportunityAttackers, other, remainingRes } from '../engine.ts';
 import type { Action, Game, Owner, Rng } from '../engine.ts';
 import { mediumUtility } from './medium.ts';

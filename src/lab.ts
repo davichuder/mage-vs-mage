@@ -4,7 +4,7 @@ import type { BotDifficulty } from './game/bots.ts';
 import { planBatch, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
-import { CARDS } from './game/cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from './game/cards.ts';
 import { chartSVG, matrixCell, observations, orientPair } from './game/lab-data.ts';
 import { beginSession, interrupt, receive, requestCancel } from './game/batch-session.ts';
 import type { BatchMessage, Session } from './game/batch-session.ts';
