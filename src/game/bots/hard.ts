@@ -1,5 +1,5 @@
 import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
-import { applyAction, decisionOwner, equippedItems, legalActions, opportunityAttackers, other, remainingRes } from '../engine.ts';
+import { applyAction, decisionOwner, equippedItems, legalActions, maneuverTeleporters, opportunityAttackers, other, remainingRes } from '../engine.ts';
 import type { Action, Game, Owner, Rng } from '../engine.ts';
 import { mediumUtility } from './medium.ts';
 import type { MediumObservation } from './types.ts';
@@ -56,6 +56,10 @@ function project(game: Game, action: Action, face: number, base: MediumObservati
 }
 
 function expected(game: Game, action: Action, base: MediumObservation, value: (next: Game) => number): number {
+  if (action.type === 'end' && game.phase === 'deploy' && maneuverTeleporters(game).length) {
+    // ponytail: reuse one sampled face if multiple bearers roll; independent branches would grow exponentially.
+    return (value(project(game, action, 1, base)) + value(project(game, action, 4, base))) / 2;
+  }
   const rolls = action.type === 'attack' || (action.type === 'move' &&
     opportunityAttackers(game, game.units.find(unit => unit.card.uid === action.unit)!).length > 0);
   // Exact public D6 categories: 1–2, 3–5, 6. These are possibilities, not future RNG reads.

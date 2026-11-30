@@ -36,6 +36,7 @@ export interface Unit {
   equipment?: CardInstance;
   extraEquipment?: CardInstance[];
   tarascaRes?: number;
+  astralReady?: boolean;
   evadeUsed?: boolean;
   evadeAttempts?: number;
   printed?: Partial<Record<Effect | 'doomed', number>>;
@@ -170,17 +171,19 @@ function freeCells(game: Game, inRow?: number): number[] {
   );
 }
 
+const usesAstralMovement = (unit: Unit) => unit.printed?.anchor === undefined &&
+  (unit.astralReady === true || CARDS[unit.card.id].mov === 'astral');
+
 export function movementPaths(game: Game, unit: Unit): number[][] {
   const base = CARDS[unit.card.id].mov!;
-  const movement = unit.printed?.anchor !== undefined && base === 'astral' ? 1 : base;
-  if (movement === 'astral') {
+  if (usesAstralMovement(unit)) {
     const enemy = other(unit.owner);
     const frontEmpty = !game.units.some(piece => row(piece.cell) === front(enemy));
     return freeCells(game).filter(cell =>
       row(cell) === rear(unit.owner) || row(cell) === front(unit.owner) || row(cell) === front(enemy) || (frontEmpty && row(cell) === rear(enemy)),
     ).map(cell => [cell]);
   }
-  const limit = movement + Number(unit.printed?.overstimulate !== undefined && !unit.attacked) + (base === 'astral' ? 0 : Number(hasEquipment(unit, 'E01')) + 2 * Number(hasEquipment(unit, 'E27')));
+  const limit = (base === 'astral' ? 1 : base) + Number(unit.printed?.overstimulate !== undefined && !unit.attacked) + (base === 'astral' ? 0 : Number(hasEquipment(unit, 'E01')) + 2 * Number(hasEquipment(unit, 'E27')));
   const destinations = new Map<number, number[]>();
   function visit(cell: number, path: number[]) {
     if (path.length >= limit) return;
@@ -198,8 +201,13 @@ export function movementPaths(game: Game, unit: Unit): number[][] {
 }
 
 export function opportunityAttackers(game: Pick<Game, 'units'> & { players: readonly { turns: number }[] }, mover: Unit): Unit[] {
-  if (![1, 2].includes(row(mover.cell)) || (CARDS[mover.card.id].mov === 'astral' && mover.printed?.anchor === undefined)) return [];
+  if (![1, 2].includes(row(mover.cell)) || usesAstralMovement(mover)) return [];
   return game.units.filter(unit => unit.owner !== mover.owner && adjacent(unit.cell, mover.cell) && enabled(game, unit));
+}
+
+export function maneuverTeleporters(game: Game): Unit[] {
+  return game.units.filter(unit => unit.owner === game.active && hasEquipment(unit, 'E15') &&
+    CARDS[unit.card.id].mov !== 'astral' && unit.printed?.anchor === undefined && !unit.moved && enabled(game, unit));
 }
 
 const selfEffects: Effect[] = ['overstimulate', 'bloodlust', 'purifying-flame', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'];
@@ -335,6 +343,7 @@ function beginTurn(game: Game, rng: Rng): void {
   game.phase = 'recharge';
   for (const unit of game.units.filter(unit => unit.owner === game.active)) {
     unit.moved = false; unit.attacked = false;
+    delete unit.astralReady;
     if (hasEquipment(unit, 'E12')) unit.damage = Math.max(0, unit.damage - 1);
     if (unit.printed) for (const effect of hitProtections) {
       if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
@@ -672,7 +681,12 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       break;
     case 'end':
       if (next.phase === 'scrap') next.phase = 'deploy';
-      else if (next.phase === 'deploy') next.phase = 'move';
+      else if (next.phase === 'deploy') {
+        next.phase = 'move';
+        for (const unit of maneuverTeleporters(next)) {
+          unit.astralReady = die(next, `Teletransportador: ${CARDS[unit.card.id].name}`, rng) >= 4;
+        }
+      }
       else if (next.phase === 'move') next.phase = 'combat';
       else if (next.phase === 'combat') cleanup(next);
       else {

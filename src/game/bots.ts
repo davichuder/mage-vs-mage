@@ -75,6 +75,7 @@ export function mediumObservation(game: Game): MediumObservation {
       equipment: unit.equipment ? knownCard(unit.equipment) : undefined,
       ...(unit.extraEquipment?.length ? { extraEquipment: unit.extraEquipment.map(knownCard) } : {}),
       ...(typeof unit.tarascaRes === 'number' && unit.tarascaRes > 0 ? { tarascaRes: unit.tarascaRes } : {}),
+      ...(unit.astralReady === undefined ? {} : { astralReady: unit.astralReady }),
       ...(unit.evadeUsed === undefined ? {} : { evadeUsed: unit.evadeUsed }),
       ...(unit.evadeAttempts === undefined ? {} : { evadeAttempts: unit.evadeAttempts }),
       ...publicMovementTimers(unit.printed),

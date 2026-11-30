@@ -23,6 +23,63 @@ function hit(game: ReturnType<typeof setup>, ...faces: number[]) {
   return applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => (faces[i++] - 0.5) / 6);
 }
 
+test('Teleporter rolls once on entering Maneuver and only success avoids opportunity', () => {
+  for (const face of [1, 3, 4, 6]) {
+    let game = setup('E15', 'E15');
+    game.phase = 'deploy';
+    let calls = 0;
+    game = applyAction(game, { type: 'end' }, () => { calls++; return (face - 0.5) / 6; });
+    assert.equal(calls, 1);
+    assert.equal(game.phase, 'move');
+    assert.deepEqual(game.lastRoll?.values, [face]);
+    assert.match(game.lastRoll?.label ?? '', /^Teletransportador:/);
+    assert.equal(mediumObservation(game).units[0].astralReady, face >= 4);
+    assert.equal(mediumObservation(game).units[1].astralReady, undefined);
+    const moves = legalActions(game).filter(action => action.type === 'move');
+    assert.equal(moves.some(action => action.cell === 17), face >= 4);
+    const move = moves.find(action => action.cell === (face >= 4 ? 17 : 7));
+    assert.ok(move);
+    game = applyAction(game, move, () => assert.fail('Movement must not reroll Teleporter'));
+    assert.equal(game.pending?.kind, face >= 4 ? undefined : 'opportunity');
+    assert.equal(game.units[0].cell, face >= 4 ? 17 : 6);
+  }
+});
+
+test('ineligible Teleporter bearers keep their normal movement without rolling', () => {
+  for (const skip of ['anchor', 'stun', 'astral'] as const) {
+    const game = setup('E03', 'E15');
+    const unit = game.units[0];
+    if (skip === 'anchor') unit.printed = { anchor: 2 };
+    else if (skip === 'stun') unit.stunUntil = 2;
+    else unit.card.id = 'M01';
+    game.phase = 'deploy';
+    const next = applyAction(game, { type: 'end' }, () => assert.fail(`Ineligible bearer rolled: ${skip}`));
+    assert.equal(mediumObservation(next).units[0].astralReady, undefined);
+    assert.equal(legalActions(next).some(action => action.type === 'move' && action.cell === 17), skip === 'astral');
+  }
+});
+
+test('Teleporter readiness clears at the next own turn, not the opponent turn', () => {
+  for (const face of [3, 4]) {
+    const start = setup('E15', 'E15');
+    start.phase = 'deploy';
+    const uid = start.units[0].card.uid;
+    const end = { type: 'end' } as const;
+    const finish = (game: typeof start) => {
+      game.phase = 'discard';
+      game.players[game.active].hand = [];
+      return applyAction(game, end, () => assert.fail('Turn end must not roll Teleporter'));
+    };
+    const bearer = (game: typeof start) => game.units.find(unit => unit.card.uid === uid)!;
+    const opponent = finish(applyAction(start, end, () => (face - 0.5) / 6));
+    assert.notEqual(opponent.active, start.active);
+    assert.equal(bearer(opponent).astralReady, face >= 4);
+    const ownTurn = finish(opponent);
+    assert.equal(ownTurn.active, start.active);
+    assert.equal(Object.hasOwn(bearer(ownTurn), 'astralReady'), false);
+  }
+});
+
 test('kill spirits reward actual enemy deaths and not Crown or False Promise rescues', () => {
   for (const [gear, expected] of [['E04', [13, 12]], ['E19', [12, 13]], ['E32', [13, 13]]] as const) {
     let game = setup('E17', gear);
