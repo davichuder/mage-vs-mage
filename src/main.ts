@@ -1,9 +1,11 @@
 import './style.css';
 import { CARDS } from './game/cards.ts';
+import { CARD_BY_ID } from './game/catalog.ts';
 import { CARD_LORE, CARD_ORIGIN } from './game/card-lore.ts';
 import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
-import type { CardDefinition, AttackType } from './game/cards.ts';
+import type { AttackType } from './game/cards.ts';
+import type { CardDefinition } from './game/catalog.ts';
 import { createGame, legalActions, decisionOwner, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
 import { automaticAction, privateHandOwner, nextViewer } from './game/session.ts';
@@ -128,7 +130,7 @@ function cardOrigin(card: CardDefinition): string {
 
 function cardReference(card: CardDefinition, owner?: Owner): string {
   const lore = CARD_LORE[card.id];
-  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cardOrigin(card)}${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${cardEffects(card)}${lore ? `<details class="card-effects"><summary>Lore</summary><p>${escape(lore)}</p></details>` : ''}`;
+  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cardOrigin(card)}${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${Object.values(CARDS).includes(card as typeof CARDS[keyof typeof CARDS]) ? cardEffects(card) : ''}${lore ? `<details class="card-effects"><summary>Lore</summary><p>${escape(lore)}</p></details>` : ''}`;
 }
 
 function header(inMatch = false): string {
@@ -574,7 +576,7 @@ function showRules(): void {
 }
 
 function showDeck(): void {
-  dialog('Mazo · catálogo de cartas', `<p>Ambos usan este mismo mazo fijo de 30 cartas: 12 de Cuerpo, 12 de Mente y 6 Híbridas. Se muestran los 11 tipos y sus copias, no el orden de los mazos ni las manos privadas.</p>${Object.values(CARDS).map(card => `<article class="reference-card ${card.family}"><p>${card.copies} copias por mazo</p>${cardReference(card)}</article>`).join('')}`);
+  dialog('Mazo · catálogo de cartas', `<h3>Mazo actual</h3><p>Ambos usan este mismo mazo fijo de 30 cartas: 12 de Cuerpo, 12 de Mente y 6 Híbridas. Se muestran los 11 tipos y sus copias, no el orden de los mazos ni las manos privadas.</p>${Object.values(CARDS).map(card => `<article class="reference-card ${card.family}"><p>${card.copies} copias por mazo</p>${cardReference(card)}</article>`).join('')}<h3>Inventario de cartas</h3><p>Estas cartas son para consultar y aún no están disponibles en el mazo actual.</p>${Object.values(CARD_BY_ID).filter(card => !(card.id in CARDS)).map(card => `<article class="reference-card ${card.family}">${cardReference(card)}</article>`).join('')}`);
 }
 
 app.addEventListener('input', event => {

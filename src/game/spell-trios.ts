@@ -1,0 +1,53 @@
+import type { CardDefinition, Family } from './catalog.ts';
+
+function spell(id: `S${string}`, family: Family, name: string, matter: number, focus: number, text: string,
+  effect: Pick<CardDefinition, 'healing' | 'spellEffect' | 'opponentLoss' | 'pact' | 'recallKind' | 'statusSpell' | 'weaken'>): CardDefinition {
+  return { id, family, name, kind: 'spell', matter, focus, copies: 0, text, ...effect };
+}
+
+// IDs follow the approved trio order; the first two spells retain their legacy IDs (C04, M03).
+export const TRIO_SPELLS = Object.fromEntries([
+  spell('S03', 'hybrid', 'Balanza Vital', 1, 2, 'Tu Mago recupera 4 en la barra más baja: Vida o Cordura. Si están empatadas, recupera 2 en cada una. Máximo 20.', { healing: { bar: 'lower', amount: 4 } }),
+  spell('S04', 'body', 'Provisiones', 2, 0, 'Roba hasta 2 cartas de tu mazo.', { spellEffect: 'draw' }),
+  spell('S05', 'mind', 'Ecos del Olvido', 0, 2, 'Devuelve a tu mano hasta 2 cartas al azar de tu cementerio.', { spellEffect: 'draw-grave' }),
+  spell('S06', 'hybrid', 'Mano del Velo', 1, 2, 'Toma 1 carta al azar de la mano rival y ponla en la tuya.', { spellEffect: 'steal' }),
+  spell('S07', 'body', 'Cauterizar', 1, 0, 'Quita Hemorragia a una criatura aliada.', { statusSpell: { remove: 'bleed' } }),
+  spell('S08', 'mind', 'Ancla Mental', 0, 1, 'Quita Vértigo a una criatura aliada.', { statusSpell: { remove: 'vertigo' } }),
+  spell('S09', 'hybrid', 'Despertar', 1, 1, 'Quita Delirio a tu Mago.', { statusSpell: { remove: 'delirium' } }),
+  spell('S10', 'body', 'Arremetida', 2, 0, 'Aplica Empuje a una criatura enemiga si la casilla detrás está libre.', { statusSpell: { apply: 'push' } }),
+  spell('S11', 'mind', 'Sello Onírico', 0, 2, 'Aplica Vértigo a una criatura enemiga.', { statusSpell: { apply: 'vertigo' } }),
+  spell('S12', 'hybrid', 'Corte del Velo', 1, 1, 'Aplica Hemorragia a una criatura enemiga.', { statusSpell: { apply: 'bleed' } }),
+  spell('S13', 'body', 'Desarme', 2, 0, 'Envía al cementerio un armamento equipado de una criatura enemiga.', { spellEffect: 'disarm' }),
+  spell('S14', 'mind', 'Usurpación', 0, 4, 'Traslada un armamento enemigo a una criatura aliada que tenga libre la ranura de esa familia.', { spellEffect: 'usurp' }),
+  spell('S15', 'hybrid', 'Permuta de Arsenal', 2, 2, 'Intercambia un armamento equipado entre una criatura aliada y una enemiga, sin repetir familia en ninguna.', { spellEffect: 'swap-gear' }),
+  spell('S16', 'body', 'Llamado de la Tumba', 2, 0, 'Devuelve a tu mano una criatura de tu cementerio.', { recallKind: 'creature' }),
+  spell('S17', 'mind', 'Reminiscencia Arcana', 0, 2, 'Devuelve a tu mano un hechizo de tu cementerio.', { recallKind: 'spell' }),
+  spell('S18', 'hybrid', 'Reliquia Reclamada', 1, 1, 'Devuelve a tu mano un armamento de tu cementerio.', { recallKind: 'equipment' }),
+  spell('S19', 'body', 'Quebranto', 2, 0, 'Reduce en 2 la Resistencia máxima de una criatura enemiga, hasta un mínimo de 1.', { spellEffect: 'lower-res' }),
+  spell('S20', 'mind', 'Merma de Fuerza', 0, 2, 'Reduce en 2 el ATQ base de una criatura enemiga hasta el final de su próximo turno. Mínimo 1.', { weaken: 'base' }),
+  spell('S21', 'hybrid', 'Lastre del Umbral', 1, 1, 'Reduce en 1 el movimiento terrestre de una criatura enemiga hasta el final de su próximo turno. Mínimo 1.', { weaken: 'move' }),
+  spell('S22', 'body', 'Relevo Sepulcral', 3, 0, 'Envía una criatura aliada y sus armamentos al cementerio sin destruirla. Invoca en su casilla una criatura de tu cementerio.', { spellEffect: 'relay' }),
+  spell('S23', 'mind', 'Segunda Invocación', 0, 3, 'Lanza un hechizo de tu cementerio sin pagar su coste, salvo otra Segunda Invocación. El hechizo vuelve al cementerio.', { spellEffect: 'recast' }),
+  spell('S24', 'hybrid', 'Forja Sepulcral', 2, 1, 'Equipa un armamento de tu cementerio a una criatura aliada que tenga libre la ranura de esa familia.', { spellEffect: 'forge' }),
+  spell('S25', 'body', 'Marca de Fractura', 2, 0, 'Duplica el próximo daño de ataque que reciba una criatura enemiga, después de aplicar sus defensas.', { spellEffect: 'fracture' }),
+  spell('S26', 'mind', 'Amparo Onírico', 0, 2, 'Reduce a la mitad el próximo daño de ataque que reciba una criatura aliada, después de sus defensas. Redondea hacia abajo.', { spellEffect: 'ward' }),
+  spell('S27', 'hybrid', 'Espejo del Agravio', 1, 1, 'Elige una criatura aliada. La próxima vez que ataque a una criatura, usa el ATQ base del objetivo en lugar del suyo.', { spellEffect: 'mirror' }),
+  spell('S28', 'body', 'Lectura de Huellas', 1, 0, 'Mira en privado hasta las 3 cartas superiores de tu mazo y ordénalas a tu gusto.', { spellEffect: 'reorder-deck' }),
+  spell('S29', 'mind', 'Mirada Intrusa', 0, 1, 'Mira en privado hasta 4 cartas al azar de la mano rival.', { spellEffect: 'peek-hand' }),
+  spell('S30', 'hybrid', 'Visión Dividida', 1, 1, 'Mira en privado la carta superior de tu mazo y hasta 2 cartas al azar de la mano rival.', { spellEffect: 'peek-mixed' }),
+  spell('S31', 'body', 'Expulsión', 4, 0, 'Devuelve una criatura enemiga y todos sus armamentos a la mano rival.', { spellEffect: 'bounce-enemy' }),
+  spell('S32', 'mind', 'Retirada Astral', 0, 2, 'Devuelve una criatura aliada y todos sus armamentos a tu mano.', { spellEffect: 'bounce-ally' }),
+  spell('S33', 'hybrid', 'Vasallaje Cruzado', 3, 3, 'Intercambia posición y control de una criatura aliada y una enemiga. Conservan armamentos, estados y acciones ya realizadas.', { spellEffect: 'swap-control' }),
+  spell('S34', 'body', 'Golpe al Pulso', 3, 0, 'El Mago rival pierde 2 de Vida.', { opponentLoss: [['health', 2]] }),
+  spell('S35', 'mind', 'Fisura Psíquica', 0, 3, 'El Mago rival pierde 2 de Cordura.', { opponentLoss: [['sanity', 2]] }),
+  spell('S36', 'hybrid', 'Estallido del Umbral', 1, 1, 'Inflige 2 de daño a una criatura enemiga.', { spellEffect: 'damage-unit' }),
+  spell('S37', 'body', 'Piel de Piedra', 2, 0, 'Una criatura aliada gana 2 de Resistencia actual y máxima.', { spellEffect: 'raise-res' }),
+  spell('S38', 'mind', 'Velo Opresor', 0, 1, 'Reduce en 1 el ATQ mental de una criatura enemiga hasta el final de su próximo turno. Mínimo 1.', { weaken: 'mental' }),
+  spell('S39', 'hybrid', 'Filo Embotado', 1, 1, 'Reduce en 1 el ATQ físico de una criatura enemiga hasta el final de su próximo turno. Mínimo 1.', { weaken: 'physical' }),
+  spell('S40', 'body', 'Quiebra de Materia', 2, 0, 'El rival pierde 2 de Materia, sin bajar de 0.', { opponentLoss: [['matter', 2]] }),
+  spell('S41', 'mind', 'Niebla de Foco', 0, 2, 'El rival pierde 2 de Foco, sin bajar de 0.', { opponentLoss: [['focus', 2]] }),
+  spell('S42', 'hybrid', 'Diezmo del Umbral', 1, 1, 'El rival pierde 1 de Materia y 1 de Foco, sin bajar de 0.', { opponentLoss: [['matter', 1], ['focus', 1]] }),
+  spell('S43', 'body', 'Pacto de Carne', 1, 0, 'Entrega una criatura de tu mano a la mano rival. Recupera 2 de Vida o gana 2 de Materia.', { pact: { gift: 'creature', rewards: [[['health', 2]], [['matter', 2]]] } }),
+  spell('S44', 'mind', 'Pacto de Memoria', 0, 1, 'Entrega un hechizo de tu mano a la mano rival. Recupera 2 de Cordura o gana 2 de Foco.', { pact: { gift: 'spell', rewards: [[['sanity', 2]], [['focus', 2]]] } }),
+  spell('S45', 'hybrid', 'Pacto de Acero', 1, 1, 'Entrega un armamento de tu mano a la mano rival. Elige +1 de Vida y +1 de Materia, o +1 de Cordura y +1 de Foco.', { pact: { gift: 'equipment', rewards: [[['health', 1], ['matter', 1]], [['sanity', 1], ['focus', 1]]] } }),
+].map(card => [card.id, card]));
