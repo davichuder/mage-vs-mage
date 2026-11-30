@@ -77,7 +77,7 @@ function responseValue(game: Game, base: MediumObservation): number {
   const reply = structuredClone(game);
   reply.active = other(base.owner); reply.phase = 'combat';
   reply.players[reply.active].turns++;
-  for (const unit of reply.units) if (unit.owner === reply.active) unit.attacked = false;
+  for (const unit of reply.units) { delete unit.evadeAttempts; if (unit.owner === reply.active) unit.attacked = false; }
   const attacks = ranked(legalActions(reply).filter(action => action.type === 'attack'), viewOf(reply, base), 2);
   return Math.min(value, ...attacks.map(action => expected(reply, action, base, next => boardValue(next, base.owner))));
 }

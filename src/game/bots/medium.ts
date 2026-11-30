@@ -37,7 +37,9 @@ function attackValue(action: Action, view: MediumObservation, units = view.units
     const normal = attackDamage(attacker, target, action.attackType!, false);
     const critical = attackDamage(attacker, target, action.attackType!, true);
     const value = (hit: typeof normal) => target ? Math.min(remainingRes(target), hit.physical + hit.mental) : Math.min(enemy.health, hit.physical) + Math.min(enemy.sanity, hit.mental);
-    return (5 * value(normal) + value(critical)) / 6 + (target ? equippedItems(target).length : 0);
+    const veil = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E23') && !target.evadeUsed;
+    const hiisi = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E30') && (target.evadeAttempts ?? 0) < 4;
+    return (veil ? 0 : (5 * value(normal) * (hiisi ? 0.5 : 1) + value(critical)) / 6) + (target ? equippedItems(target).length : 0);
   }
   const bar = target ? remainingRes(target) : action.attackType === 'physical' ? enemy.health : enemy.sanity;
   const atk = CARDS[attacker.card.id].atk!;

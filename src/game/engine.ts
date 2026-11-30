@@ -36,6 +36,8 @@ export interface Unit {
   equipment?: CardInstance;
   extraEquipment?: CardInstance[];
   tarascaRes?: number;
+  evadeUsed?: boolean;
+  evadeAttempts?: number;
   printed?: Partial<Record<Effect | 'doomed', number>>;
 }
 
@@ -361,6 +363,7 @@ function beginTurn(game: Game, rng: Rng): void {
 }
 
 function nextTurn(game: Game, rng: Rng): void {
+  for (const unit of game.units) delete unit.evadeAttempts;
   game.active = other(game.active);
   beginTurn(game, rng);
 }
@@ -453,6 +456,8 @@ function play(game: Game, action: Action, rng: Rng): void {
     const unit = unitById(game, action.target)!;
     if (unit.equipment) (unit.extraEquipment ??= []).push(instance);
     else unit.equipment = instance;
+    if (instance.id === 'E23') delete unit.evadeUsed;
+    if (instance.id === 'E30') delete unit.evadeAttempts;
   }
   else {
     if (card.id === 'C04') player.health = Math.min(20, player.health + 3);
@@ -498,6 +503,14 @@ function redistributeHit(game: Game, target: Unit, attacker: Unit, amount: numbe
   return amount;
 }
 
+function hiisiEvades(game: Game, target: Unit, needle: boolean, result: number, rng: Rng): boolean {
+  if (needle || !hasEquipment(target, 'E30') || (target.evadeAttempts ?? 0) >= 4) return false;
+  target.evadeAttempts = (target.evadeAttempts ?? 0) + 1;
+  const dodged = die(game, 'Cuerno de Hiisi', rng, target.owner) > result;
+  if (dodged) game.log.push({ text: 'Cuerno de Hiisi evita el golpe.' });
+  return dodged;
+}
+
 export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
   const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
   const base = CARDS[attacker.card.id].atk! + Number(attacker.printed?.bloodlust !== undefined);
@@ -519,6 +532,14 @@ function attack(game: Game, action: Action, rng: Rng): void {
   const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, result === 6);
   attacker.attacked = true;
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
+  if (target && !hasEquipment(attacker, 'E13')) {
+    if (hasEquipment(target, 'E23') && !target.evadeUsed) {
+      target.evadeUsed = true;
+      game.log.push({ text: 'Velo Esquivo evita el ataque.' });
+      return;
+    }
+    if (hiisiEvades(game, target, false, result, rng)) return;
+  }
   let amount = physical + mental;
   if (target) {
     if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
@@ -614,7 +635,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       const mover = unitById(next, pending.target)!;
       const result = die(next, `Oportunidad de ${CARDS[unitById(next, action.unit)!.card.id].name}`, rng, pending.owner);
       next.pending = undefined;
-      if (result >= 3) damageUnit(next, mover, 1);
+      if (result >= 3 && !hiisiEvades(next, mover, hasEquipment(unitById(next, action.unit)!, 'E13'), result, rng)) damageUnit(next, mover, 1);
       completeMove(next, pending.target, pending.cell);
       break;
     }
