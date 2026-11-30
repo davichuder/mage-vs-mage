@@ -521,6 +521,34 @@ function hiisiEvades(game: Game, target: Unit, needle: boolean, result: number, 
   return dodged;
 }
 
+function ordinaryEvades(game: Game, attacker: Unit, target: Unit, result: number, rng: Rng): boolean {
+  if (hasEquipment(attacker, 'E13')) return false;
+  if (hasEquipment(target, 'E23') && !target.evadeUsed) {
+    target.evadeUsed = true;
+    game.log.push({ text: 'Velo Esquivo evita el ataque.' });
+    return true;
+  }
+  return hiisiEvades(game, target, false, result, rng);
+}
+
+function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { dealt: number; applied: number } {
+  if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
+    delete target.printed.guard;
+    amount--;
+    game.log.push({ text: 'Guardia reduce el daño en 1.' });
+  }
+  if (amount > 0 && target.printed?.spotlight !== undefined) amount++;
+  const dealt = amount;
+  amount = redistributeHit(game, target, attacker, amount);
+  damageUnit(game, target, amount);
+  if (amount > 0 && unitById(game, attacker.card.uid)) {
+    const survived = !!unitById(game, target.card.uid);
+    if (survived && hasEquipment(target, 'E10')) damageUnit(game, attacker, 1);
+    else if (!survived && hasEquipment(target, 'E14')) damageUnit(game, attacker, amount);
+  }
+  return { dealt, applied: amount };
+}
+
 export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
   const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
   const base = CARDS[attacker.card.id].atk! + Number(attacker.printed?.bloodlust !== undefined);
@@ -542,30 +570,34 @@ function attack(game: Game, action: Action, rng: Rng): void {
   const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, result === 6);
   attacker.attacked = true;
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
-  if (target && !hasEquipment(attacker, 'E13')) {
-    if (hasEquipment(target, 'E23') && !target.evadeUsed) {
-      target.evadeUsed = true;
-      game.log.push({ text: 'Velo Esquivo evita el ataque.' });
-      return;
-    }
-    if (hiisiEvades(game, target, false, result, rng)) return;
-  }
+  const dodged = !!target && ordinaryEvades(game, attacker, target, result, rng);
   let amount = physical + mental;
+  let dealt = 0;
   if (target) {
-    if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
-      delete target.printed.guard;
-      amount--;
-      game.log.push({ text: 'Guardia reduce el daño en 1.' });
+    const sameLine = row(attacker.cell) === row(target.cell) || attacker.cell % 6 === target.cell % 6;
+    const step = row(attacker.cell) === row(target.cell) ? Math.sign(target.cell - attacker.cell) : 6 * Math.sign(target.cell - attacker.cell);
+    const behind = hasEquipment(attacker, 'E33') && sameLine && neighbors(target.cell).includes(target.cell + step)
+      ? game.units.find(unit => unit.owner === target.owner && unit.cell === target.cell + step) : undefined;
+    if (!dodged) {
+      const hit = directHit(game, attacker, target, amount);
+      amount = hit.applied;
+      dealt += hit.dealt;
     }
-    if (amount > 0 && target.printed?.spotlight !== undefined) amount++;
-    amount = redistributeHit(game, target, attacker, amount);
-    damageUnit(game, target, amount);
+    if (behind && unitById(game, behind.card.uid) && !ordinaryEvades(game, attacker, behind, result, rng)) {
+      const secondary = attackDamage(attacker, behind, action.attackType!, result === 6);
+      const hit = directHit(game, attacker, behind, secondary.physical + secondary.mental);
+      dealt += hit.dealt;
+      game.log.push({ text: `Flecha Perforante: ${hit.applied} de daño a ${CARDS[behind.card.id].name}.` });
+    }
   }
   else {
     const victim = game.players[other(attacker.owner)];
+    dealt = Math.min(victim.health, physical) + Math.min(victim.sanity, mental);
     victim.health = Math.max(0, victim.health - physical);
     victim.sanity = Math.max(0, victim.sanity - mental);
   }
+  if (dealt > 0 && hasEquipment(attacker, 'E28') && unitById(game, attacker.card.uid)) attacker.damage = Math.max(0, attacker.damage - 1);
+  if (dodged) { checkVictory(game, rng); return; }
   game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
   if (result === 6 && criticalType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
@@ -573,7 +605,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
     const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
     if (target && !unitById(game, target.card.uid) && !selfEffects.includes(card.attackEffect!)) return;
-    if (effectChoices(game, effect).length) game.pending = effect;
+    if (unitById(game, attacker.card.uid) && effectChoices(game, effect).length) game.pending = effect;
   }
 }
 

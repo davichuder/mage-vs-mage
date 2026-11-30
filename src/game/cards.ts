@@ -38,7 +38,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
-  ...Object.fromEntries((['E01', 'E02', 'E03', 'E06', 'E08', 'E09', 'E12', 'E13', 'E16', 'E17', 'E18', 'E23', 'E24', 'E25', 'E26', 'E27', 'E29', 'E30', 'E31'] as const).map(id => [id, EQUIPMENT[id]])),
+  ...Object.fromEntries((['E01', 'E02', 'E03', 'E06', 'E08', 'E09', 'E10', 'E12', 'E13', 'E14', 'E16', 'E17', 'E18', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E33'] as const).map(id => [id, EQUIPMENT[id]])),
   ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 

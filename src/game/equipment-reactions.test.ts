@@ -23,6 +23,144 @@ function hit(game: ReturnType<typeof setup>, ...faces: number[]) {
   return applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => (faces[i++] - 0.5) / 6);
 }
 
+test('Thorn Plate reflects one damage after surviving an ordinary hit', () => {
+  const game = hit(setup('E10'), 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'target')?.damage, 2);
+  assert.equal(game.units.find(unit => unit.card.uid === 'source')?.damage, 1);
+});
+
+test('Vengeful Souls reflects lethal attack damage', () => {
+  const game = setup('E14');
+  game.units[1].damage = 4;
+  const result = hit(game, 1);
+  assert.equal(result.units.some(unit => unit.card.uid === 'target'), false);
+  assert.equal(result.units.find(unit => unit.card.uid === 'source')?.damage, 2);
+});
+
+test('Vampire Fangs heals the attacker after ordinary attack damage', () => {
+  const game = setup('E03', 'E28');
+  game.units[0].damage = 2;
+  const result = hit(game, 1);
+  assert.equal(result.units.find(unit => unit.card.uid === 'target')?.damage, 1);
+  assert.equal(result.units.find(unit => unit.card.uid === 'source')?.damage, 1);
+});
+
+test('Piercing Arrow hits the enemy immediately behind the primary', () => {
+  const game = setup('E03', 'E33');
+  game.units.push(makeUnit({ uid: 'behind', id: 'C01' }, 1, 18, 0));
+  const result = hit(game, 1);
+  assert.equal(result.units.find(unit => unit.card.uid === 'target')?.damage, 1);
+  assert.equal(result.units.find(unit => unit.card.uid === 'behind')?.damage, 2);
+});
+
+test('Thorn Plate requires surviving positive damage; reflection does not recurse', () => {
+  let game = setup('E10');
+  game.units[0].extraEquipment = [{ uid: 'thorn', id: 'E10' }];
+  game.units[1].printed = { guard: 2 };
+  game.units[1].extraEquipment = [{ uid: 'armor', id: 'E03' }];
+  game = hit(game, 1);
+  assert.equal(game.units[0].damage, 0);
+  game.units[0].attacked = false;
+  game.units[1].damage = 4;
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+  assert.equal(game.units[0].damage, 0);
+});
+
+test('Vengeful Souls does not reflect through Crown or False Promise, but does on actual death', () => {
+  let game = setup('E14');
+  game.units[1].extraEquipment = [{ uid: 'crown', id: 'E17' }];
+  game.units[1].printed = { 'false-promise': 2 };
+  game.units[1].damage = 4;
+  game = hit(game, 1);
+  assert.equal(game.units[0].damage, 0);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.units[0].damage, 0);
+  game.units[0].attacked = false;
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'target'), false);
+  assert.equal(game.units[0].damage, 2);
+});
+
+test('Fangs heals on transferred damage but not zero damage or a killing reflection', () => {
+  let game = setup('E03', 'E28');
+  game.units[0].damage = 1;
+  game.units[1].printed = { guard: 2 };
+  game = hit(game, 1);
+  assert.equal(game.units[0].damage, 1);
+  game.units[0].attacked = false;
+  game.units[1].printed = { scapegoat: 2 };
+  game.units.push(makeUnit({ uid: 'recipient', id: 'C01' }, 1, 18, 0));
+  game = hit(game, 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'recipient')?.damage, 1);
+  assert.equal(game.units[0].damage, 0);
+  game.units[0].attacked = false;
+  game.units[0].damage = 2;
+  game.units[1].extraEquipment = [{ uid: 'thorn', id: 'E10' }];
+  game = hit(game, 1);
+  assert.equal(game.units.some(unit => unit.card.uid === 'source'), false);
+});
+
+test('Piercing Arrow continues after a primary dodge and uses the secondary defenses without another attack die', () => {
+  let game = setup('E23', 'E33');
+  const behind = makeUnit({ uid: 'behind', id: 'C01' }, 1, 18, 0);
+  behind.equipment = { uid: 'armor', id: 'E03' };
+  game.units.push(behind);
+  let calls = 0;
+  game = applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => { calls++; return 0.6; });
+  assert.equal(calls, 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'target')?.evadeUsed, true);
+  assert.equal(game.units.find(unit => unit.card.uid === 'behind')?.damage, 1);
+  assert.equal(game.pending, undefined);
+});
+
+test('Fangs heals from mage damage and not from an evaded attack', () => {
+  let game = setup('E23', 'E28');
+  game.units[0].damage = 2;
+  game = hit(game, 1);
+  assert.equal(game.units[0].damage, 2);
+  game.units = game.units.filter(unit => unit.card.uid !== 'target');
+  game.units[0].cell = 18;
+  game.units[0].attacked = false;
+  const action = legalActions(game).find(item => item.type === 'attack' && item.target === 'mage-1')!;
+  assert.ok(action);
+  const health = game.players[1].health;
+  game = applyAction(game, action, () => 0);
+  assert.equal(game.players[1].health, health - 2);
+  assert.equal(game.units[0].damage, 1);
+});
+
+test('Piercing Arrow respects secondary evasion and does not add a secondary status', () => {
+  let game = setup('E03', 'E33');
+  const behind = makeUnit({ uid: 'behind', id: 'C01' }, 1, 18, 0);
+  behind.equipment = { uid: 'veil', id: 'E23' };
+  game.units.push(behind);
+  game = hit(game, 4);
+  assert.equal(game.units.find(unit => unit.card.uid === 'behind')?.damage, 0);
+  assert.equal(game.units.find(unit => unit.card.uid === 'behind')?.evadeUsed, true);
+  assert.equal(game.pending?.kind, 'effect');
+  if (game.pending?.kind === 'effect') assert.equal(game.pending.target, 'target');
+});
+
+test('long-range Piercing Arrow uses one mental critical discard', () => {
+  let game = setup('E09', 'E33');
+  const equipment = game.units[0].equipment;
+  game.units[0] = makeUnit({ uid: 'source', id: 'M02' }, 0, 0, 0);
+  game.units[0].equipment = equipment;
+  game.units[0].extraEquipment = [{ uid: 'steel', id: 'E02' }];
+  game.units.push(makeUnit({ uid: 'behind', id: 'C01' }, 1, 18, 0));
+  game.players[1].hand = [{ uid: 'high', id: 'H01' }, { uid: 'low', id: 'C01' }];
+  const action = legalActions(game).find(item => item.type === 'attack' && item.unit === 'source' && item.target === 'target' && item.attackType === 'mental');
+  assert.ok(action);
+  let calls = 0;
+  game = applyAction(game, action, () => calls++ === 0 ? 0.95 : 0);
+  assert.equal(calls, 2);
+  assert.deepEqual(['target', 'behind'].map(uid => game.units.find(unit => unit.card.uid === uid)?.damage), [3, 3]);
+  assert.deepEqual(game.players[1].hand, [{ uid: 'low', id: 'C01' }]);
+  assert.equal(game.pending, undefined);
+});
+
 test('Veil avoids one ordinary hit including status and preserves Guard and bloodlust consumption', () => {
   let game = setup('E23');
   game.units[1].printed = { guard: 2 }; game.units[0].printed = { bloodlust: 2 };
