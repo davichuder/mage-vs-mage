@@ -89,6 +89,15 @@ export interface Distribution {
   iqr: number | null;
 }
 
+export function wilson95(wins: number, count: number): [number, number] | null {
+  if (!count) return null;
+  const p = wins / count, z = 1.95996398454, z2 = z * z;
+  const denominator = 1 + z2 / count;
+  const center = p + z2 / (2 * count);
+  const offset = z * Math.sqrt(p * (1 - p) / count + z2 / (4 * count * count));
+  return [Math.max(0, (center - offset) / denominator), Math.min(1, (center + offset) / denominator)];
+}
+
 /** Population deviation and linearly interpolated quantiles (index = (n - 1) * p). */
 export function describe(values: readonly number[]): Distribution {
   if (values.some(value => !Number.isFinite(value))) throw new Error('Observations must be finite');

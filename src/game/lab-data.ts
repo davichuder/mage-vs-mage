@@ -8,11 +8,11 @@ export function orientPair(pairs: [BotDifficulty, BotDifficulty][], a: BotDiffic
   return index;
 }
 
-export function observations(records: readonly MatchRecord[], bot: BotDifficulty, opponent: BotDifficulty, filter: BotFilter) {
+export function observations(records: readonly MatchRecord[], bot: BotDifficulty | undefined, opponent: BotDifficulty | undefined, filter: BotFilter) {
   return [...records].sort((a, b) => a.index - b.index).flatMap(record => {
     if (record.status !== 'completed' || record.snapshot?.winner === undefined) return [];
     const snapshot = record.snapshot;
-    return ([0, 1] as const).filter(owner => record.bots[owner] === bot && record.bots[1 - owner] === opponent
+    return ([0, 1] as const).filter(owner => (bot === undefined || record.bots[owner] === bot) && (opponent === undefined || record.bots[1 - owner] === opponent)
       && (filter.side === undefined || filter.side === owner)
       && (filter.starts === undefined || (snapshot.first === owner) === filter.starts))
       .map(owner => ({ owner, record, snapshot, player: snapshot.players[owner], won: snapshot.winner === owner }));
@@ -21,6 +21,19 @@ export function observations(records: readonly MatchRecord[], bot: BotDifficulty
 
 export function matrixCell(records: readonly MatchRecord[], bot: BotDifficulty, opponent: BotDifficulty) {
   const items = observations(records, bot, opponent, {});
+  return { wins: items.filter(item => item.won).length, count: items.length };
+}
+
+export function pooledObservations(records: readonly MatchRecord[], filter: BotFilter) {
+  return observations(records, undefined, undefined, filter);
+}
+
+export function pooledGames(items: ReturnType<typeof pooledObservations>) {
+  return [...new Map(items.map(item => [item.record.index, item])).values()];
+}
+
+export function starterResults(records: readonly MatchRecord[], bot: BotDifficulty, opponent: BotDifficulty, filter: BotFilter) {
+  const items = observations(records, bot, opponent, { ...filter, starts: true });
   return { wins: items.filter(item => item.won).length, count: items.length };
 }
 

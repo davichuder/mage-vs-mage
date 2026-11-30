@@ -5,7 +5,9 @@ import { planBatch, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
 import { PLAYABLE_CARD_BY_ID as CARDS } from './game/cards.ts';
-import { chartSVG, matrixCell, observations, orientPair } from './game/lab-data.ts';
+import { starterResults, observations, orientPair, pooledObservations, pooledGames } from './game/lab-data.ts';
+import { createCharts } from './game/lab-charts.ts';
+import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, interrupt, receive, requestCancel } from './game/batch-session.ts';
 import type { BatchMessage, Session } from './game/batch-session.ts';
 
@@ -13,10 +15,13 @@ const el = <T extends HTMLElement>(selector: string) => document.querySelector<T
 const form = el<HTMLFormElement>('#setup');
 const cancel = el<HTMLButtonElement>('#cancel');
 const side = el<HTMLSelectElement>('#side'), starts = el<HTMLSelectElement>('#starts');
+const viewFilter = el<HTMLElement>('#view-filter'), positionFilter = el<HTMLElement>('#position-filter');
 const status = el<HTMLElement>('#status'), counts = el<HTMLElement>('#counts'), current = el<HTMLElement>('#current');
 const results = el<HTMLElement>('#results'), failures = el<HTMLElement>('#failures'), progress = el<HTMLProgressElement>('#progress');
+const charts = createCharts(results);
+let comparisonKey = '';
 const matrix = el<HTMLElement>('#matrix'), exact = el<HTMLElement>('#exact');
-const pairSelect = el<HTMLSelectElement>('#pair'), metricSelect = el<HTMLSelectElement>('#metric');
+const pairSelect = el<HTMLSelectElement>('#pair');
 const botA = form.elements.namedItem('botA') as HTMLSelectElement, botB = form.elements.namedItem('botB') as HTMLSelectElement;
 const mode = form.elements.namedItem('mode') as HTMLSelectElement;
 const syncBotSelectors = () => { botA.disabled = botB.disabled = mode.value !== 'pair'; };
@@ -34,6 +39,8 @@ const number = (value: number | null) => value === null ? '—' : value.toLocale
 const percent = (value: number | null) => value === null ? '—' : `${number(value * 100)} %`;
 const values = (d: Distribution) => [d.count, d.min, d.max, d.mean, d.median, d.std, d.iqr].map(number).map(n => `<td>${n}</td>`).join('');
 for (const [i, [a, b]] of pairs.entries()) pairSelect.add(new Option(`A: ${label(a)} vs B: ${label(b)}`, String(i)));
+pairSelect.add(new Option('General · todos los enfrentamientos', 'general'));
+pairSelect.value = 'general';
 function selectPair(a: BotDifficulty, b: BotDifficulty) {
   const index = orientPair(pairs, a, b);
   pairSelect.options[index].text = `A: ${label(a)} vs B: ${label(b)}`;
@@ -45,15 +52,18 @@ const metricLabels = {
   spells10: 'Hechizos por 10 turnos propios', equipment10: 'Armamentos por 10 turnos propios', scraps10: 'Desguaces por 10 turnos propios', discards10: 'Descartes por 10 turnos propios',
 } as const;
 type Metric = keyof typeof metricLabels;
-for (const [id, text] of Object.entries(metricLabels)) metricSelect.add(new Option(text, id));
 
 function dashboard() {
   const records = session.records;
-  matrix.innerHTML = `<table class="table table-sm matrix"><thead><tr><th>Bot / rival</th>${BOT_DIFFICULTIES.map(bot => `<th>${escape(bot.label)}</th>`).join('')}</tr></thead><tbody>${BOT_DIFFICULTIES.map(a => `<tr><th>${escape(a.label)}</th>${BOT_DIFFICULTIES.map(b => {
-    const cell = matrixCell(records, a.id, b.id), index = pairIndex(a.id, b.id);
-    return `<td><button type="button" data-pair="${index}" data-a="${a.id}" data-b="${b.id}">${cell.count ? percent(cell.wins / cell.count) : '—'} <small>(${cell.wins}/${cell.count})</small></button></td>`;
+  matrix.innerHTML = `<table class="table table-sm matrix"><thead><tr><th>Inicia / responde</th>${BOT_DIFFICULTIES.map(bot => `<th>${escape(bot.label)}</th>`).join('')}</tr></thead><tbody>${BOT_DIFFICULTIES.map(a => `<tr><th>${escape(a.label)}</th>${BOT_DIFFICULTIES.map(b => {
+    const cell = starterResults(records, a.id, b.id, {}), index = pairIndex(a.id, b.id);
+    const interval = wilson95(cell.wins, cell.count);
+    return `<td><button type="button" data-pair="${index}" data-a="${a.id}" data-b="${b.id}">${cell.count ? percent(cell.wins / cell.count) : '—'} <small>(${cell.wins}/${cell.count})</small>${interval ? `<small>IC: ${interval.map(percent).join('–')}</small>` : ''}</button></td>`;
   }).join('')}</tr>`).join('')}</tbody></table>`;
   const [a, b] = pairs[Number(pairSelect.value)] ?? pairs[0];
+  const general = pairSelect.value === 'general';
+  viewFilter.hidden = positionFilter.hidden = general;
+  if (general) { starts.value = ''; side.value = ''; }
   const position = side.value ? Number(side.value) as 0 | 1 : undefined;
   const beginning = starts.value ? starts.value === 'yes' : undefined;
   const mirror = a === b;
@@ -65,12 +75,12 @@ function dashboard() {
   const splitMirrorStarts = mirror && beginning === undefined && position === undefined;
   const chartA = splitMirrorStarts ? { ...filterA, starts: true } : filterA;
   const chartB = splitMirrorStarts ? { ...filterB, starts: false } : filterB;
-  const obsA = observations(records, a, b, chartA), obsB = observations(records, b, a, chartB);
+  const obsA = general ? pooledObservations(records, {}) : observations(records, a, b, chartA), obsB = general ? [] : observations(records, b, a, chartB);
+  const games = general ? pooledGames(obsA) : [];
   const nameA = mirror ? `${label(a)} (comienza)` : label(a), nameB = mirror ? `${label(b)} (responde)` : label(b);
-  const names = mirror && beginning !== undefined ? [`${label(a)} (${beginning ? 'comienza' : 'responde'})`, `${label(b)} (${beginning ? 'responde' : 'comienza'})`]
+  const names = general ? ['General'] : mirror && beginning !== undefined ? [`${label(a)} (${beginning ? 'comienza' : 'responde'})`, `${label(b)} (${beginning ? 'responde' : 'comienza'})`]
     : mirror && position !== undefined ? [`${label(a)} (${position === 0 ? 'sur' : 'norte'})`, `${label(b)} (${position === 0 ? 'norte' : 'sur'})`] : [nameA, nameB];
-  const metric = metricSelect.value as Metric;
-  const sample = (items: typeof obsA) => items.flatMap(({ snapshot, player }) => {
+  const sample = (items: typeof obsA, metric: Metric) => items.flatMap(({ snapshot, player }) => {
     if (metric === 'turns') return [snapshot.turns];
     if (metric === 'summoned' || metric === 'destroyed' || metric === 'health' || metric === 'sanity') return [player[metric]];
     const key = metric.replace(/10$/, '') as 'spells' | 'equipment' | 'scraps' | 'discards';
@@ -78,18 +88,41 @@ function dashboard() {
     return [player.cardActions[key] * (metric.endsWith('10') ? 10 / player.turns : 1)];
   });
   const cumulative = (items: typeof obsA) => { let wins = 0; return items.map((item, i) => (wins += Number(item.won)) / (i + 1)); };
-  const aValues = sample(obsA), bValues = sample(obsB);
   const top = (s: typeof summaryA) => (['creature', 'spell', 'equipment'] as const).map(kind => {
     const title = { creature: 'Criaturas', spell: 'Hechizos', equipment: 'Armamento' }[kind];
-    return `<li>${title}: ${s.cardActions.top[kind].map(item => `${escape(CARDS[item.id].name)} ${item.count}`).join(', ') || '—'} (n=${s.cardActions.observations} jugadores-partida observados)</li>`;
+    const items = general ? s.cardActions.top[kind] : s.cardActions.top[kind].slice(0, 3), max = items[0]?.count ?? 1;
+    return `<li><strong>${title}</strong><ul>${items.map(item => `<li>${escape(CARDS[item.id].name)} · ${item.count}<span class="top-card-track" aria-hidden="true"><span class="top-card-bar" style="width:${item.count / max * 100}%"></span></span></li>`).join('') || '<li>Sin cartas jugadas</li>'}</ul></li>`;
   }).join('');
-  results.innerHTML = `<article class="comparison"><h3>${escape(label(a))} contra ${escape(label(b))}</h3><p>Vista filtrada: ${escape(label(a))} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${escape(label(b))} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}). Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.</p><p>${escape(label(a))}: al comenzar ${first.wins}/${first.completed} (${percent(first.winRate)}); al responder ${second.wins}/${second.completed} (${percent(second.winRate)}), con la posición seleccionada.</p>${mirror ? `<p>En el espejo general se agrupan ambos jugadores; ${splitMirrorStarts ? 'los gráficos comparan quien comienza con quien responde' : 'los gráficos comparan los dos jugadores filtrados'}.</p>` : ''}<h4>Evolución acumulada de victorias</h4>${chartSVG('line', cumulative(obsA), cumulative(obsB), names, 'Victorias acumuladas')}<h4>${escape(metricLabels[metric])}: caja y distribución</h4><div class="charts">${chartSVG('box', aValues, bValues, names, metricLabels[metric])}${chartSVG('histogram', aValues, bValues, names, metricLabels[metric])}</div><p>Las cajas muestran mínimo, cuartiles, mediana y máximo; las barras comparten intervalos y escala de frecuencia.</p><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards"><div><strong>${escape(label(a))}</strong><ul>${top(summaryA)}</ul></div><div><strong>${escape(label(b))}</strong><ul>${top(summaryB)}</ul></div></div></article>`;
+  const metrics = Object.keys(metricLabels) as Metric[];
+  const initiative = games.map(item => ({ ...item, won: item.snapshot.winner === item.snapshot.first }));
+  const scoreText = general ? `${games.length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida.`
+    : `Vista filtrada: ${label(a)} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${label(b)} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}).`;
+  const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning, position]);
+  if (comparisonKey !== nextKey) {
+    const expanded = new Set([...results.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.dataset.distribution));
+    charts.clear();
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p data-initiative></p>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><details data-distribution="${metric}" ${expanded.has(metric) ? 'open' : ''}><summary>Distribución y cuartiles</summary><p>◆ media · línea: mediana</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-chart" data-chart="${metric}-histogram"></div></details></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    comparisonKey = nextKey;
+  }
+  results.querySelector('[data-score]')!.textContent = `${scoreText} Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.`;
+  if (!general) results.querySelector('[data-initiative]')!.textContent = `${label(a)}: al comenzar ${first.wins}/${first.completed} (${percent(first.winRate)}); al responder ${second.wins}/${second.completed} (${percent(second.winRate)}), con la posición seleccionada.`;
+  const summaries = general ? [summarizeBot(records, undefined)] : [summaryA, summaryB];
+  summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = top(summary); });
+  charts.update('trend', 'line', cumulative(general ? initiative : obsA), cumulative(obsB), names, 'Victorias acumuladas');
+  for (const metric of metrics) {
+    const aValues = sample(general && metric === 'turns' ? games : obsA, metric), bValues = sample(obsB, metric);
+    const distributions = (general ? [aValues] : [aValues, bValues]).map(describe);
+    results.querySelector(`[data-summary="${metric}"]`)!.textContent = distributions.map((d, i) => `${general ? '' : i ? 'B: ' : 'A: '}n=${d.count}, media ${number(d.mean)}, mediana ${number(d.median)}, IQR ${number(d.iqr)}, desv. est. ${number(d.std)}`).join(' · ');
+    charts.update(metric, 'mean', aValues, bValues, names, metricLabels[metric]);
+    charts.update(`${metric}-box`, 'box', aValues, bValues, names, metricLabels[metric]);
+    charts.update(`${metric}-histogram`, 'histogram', aValues, bValues, names, metricLabels[metric]);
+  }
   const rows = (s: typeof summaryA): [string, Distribution][] => [
     ['Turnos', s.turns], ['Criaturas invocadas', s.summoned], ['Criaturas propias destruidas', s.destroyed], ['Vida final', s.health], ['Cordura final', s.sanity], ['Rachas de victorias', s.winStreaks], ['Rachas de derrotas', s.lossStreaks],
     ...(['spells', 'equipment', 'scraps', 'discards'] as const).flatMap(key => [[metricLabels[key], s.cardActions[key]], [metricLabels[`${key}10`], s.cardActions.per10Turns[key]]] as [string, Distribution][]),
   ];
   const exactSummaries = splitMirrorStarts ? [first, second] : [summaryA, summaryB];
-  exact.innerHTML = exactSummaries.map((s, i) => `<h4>${escape(names[i])}</h4><p>Victorias ${s.wins}/${s.completed}; racha máxima ${s.maxWinStreak} victorias, ${s.maxLossStreak} derrotas; racha actual ${s.currentStreak.count} ${s.currentStreak.kind === 'win' ? 'victorias' : s.currentStreak.kind === 'loss' ? 'derrotas' : 'sin racha'}.</p><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${rows(s).map(([name, dist]) => `<tr><th>${name}</th>${values(dist)}</tr>`).join('')}</tbody></table></div>`).join('');
+  exact.innerHTML = general ? `<h4>General</h4><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${metrics.map(metric => `<tr><th>${metricLabels[metric]}</th>${values(describe(sample(metric === 'turns' ? games : obsA, metric)))}</tr>`).join('')}</tbody></table></div>` : exactSummaries.map((s, i) => `<h4>${escape(names[i])}</h4><p>Victorias ${s.wins}/${s.completed}; racha máxima ${s.maxWinStreak} victorias, ${s.maxLossStreak} derrotas; racha actual ${s.currentStreak.count} ${s.currentStreak.kind === 'win' ? 'victorias' : s.currentStreak.kind === 'loss' ? 'derrotas' : 'sin racha'}.</p><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${rows(s).map(([name, dist]) => `<tr><th>${name}</th>${values(dist)}</tr>`).join('')}</tbody></table></div>`).join('');
 }
 
 function render() {
@@ -148,7 +181,8 @@ cancel.addEventListener('click', () => {
   worker.postMessage({ type: 'cancel' });
   render();
 });
-for (const select of [side, starts, pairSelect, metricSelect]) select.addEventListener('change', render);
+for (const select of [side, starts, pairSelect]) select.addEventListener('change', render);
+results.addEventListener('toggle', () => dashboard(), true);
 matrix.addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pair]'); if (button) { selectPair(button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty); render(); } });
 render();
 let pendingRender: ReturnType<typeof setTimeout> | undefined;

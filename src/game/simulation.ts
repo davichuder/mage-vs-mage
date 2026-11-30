@@ -96,8 +96,8 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
 
 export interface BotFilter { opponent?: BotDifficulty; side?: Owner; starts?: boolean }
 
-export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty, filter: BotFilter = {}) {
-  const poolsMirrors = filter.side === undefined && filter.starts === undefined
+export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty | undefined, filter: BotFilter = {}) {
+  const poolsMirrors = bot !== undefined && filter.side === undefined && filter.starts === undefined
     && (filter.opponent === undefined || filter.opponent === bot);
   const metrics: Record<'turns' | 'health' | 'sanity' | 'summoned' | 'destroyed', number[]> = {
     turns: [], health: [], sanity: [], summoned: [], destroyed: [],
@@ -118,7 +118,7 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
     const pooledMirror = poolsMirrors && record.bots[0] === bot && record.bots[1] === bot;
     if (pooledMirror) breakStreak();
     for (const owner of [0, 1] as const) {
-      if (record.bots[owner] !== bot || (filter.side !== undefined && filter.side !== owner)) continue;
+      if ((bot !== undefined && record.bots[owner] !== bot) || (filter.side !== undefined && filter.side !== owner)) continue;
       if (filter.opponent !== undefined && record.bots[1 - owner] !== filter.opponent) continue;
       if (filter.starts !== undefined && (!record.snapshot || (record.snapshot.first === owner) !== filter.starts)) continue;
       if (record.status !== 'completed' || record.snapshot?.winner === undefined) {
@@ -166,7 +166,7 @@ export function summarizeBot(records: readonly MatchRecord[], bot: BotDifficulty
       per10Turns: { spells: describe(normalized.spells), equipment: describe(normalized.equipment), scraps: describe(normalized.scraps), discards: describe(normalized.discards) },
       top: Object.fromEntries((['creature', 'spell', 'equipment'] as const).map(kind => [kind,
         (Object.entries(plays) as [CardId, number][]).filter(([id]) => CARDS[id].kind === kind)
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([id, count]) => ({ id, count }))
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, bot === undefined ? 10 : 5).map(([id, count]) => ({ id, count }))
       ])) as Record<'creature' | 'spell' | 'equipment', { id: CardId; count: number }[]>,
     },
   };

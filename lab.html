@@ -15,10 +15,11 @@
   <section aria-labelledby="progress-title"><h2 id="progress-title">Progreso</h2><progress class="progress progress-primary" id="progress" value="0" max="1">0</progress><p id="status" role="status" aria-live="polite">Configura una simulación para comenzar.</p><p id="counts"></p><p id="current"></p></section>
   <p>En todos los enfrentamientos, 30 / 96 / 384 intentos por configuración suman 480 / 1536 / 6144 intentos. Con 30 son 60 para dos bots distintos o 30 para un espejo. Una partida fallida consume un intento; no se repite.</p>
   <section aria-labelledby="results-title"><h2 id="results-title">Resumen de enfrentamientos</h2>
-    <p>Victorias del bot de la fila contra el de la columna. En el espejo se incluyen ambos jugadores; 50 % no demuestra igualdad de iniciativa.</p>
+    <p>El bot de la fila comienza y el de la columna responde. Cada celda muestra las victorias de quien comienza sobre sus partidas completadas, incluso en enfrentamientos espejo.</p>
+    <p>IC 95 %: intervalo de Wilson por celda, calculado con las partidas completadas. No es un intervalo para la diferencia entre celdas que comparten semillas.</p>
     <div class="scroll" id="matrix"></div>
-    <div class="filters"><label>Enfrentamiento<select id="pair" class="select"></select></label><label>Vista<select id="starts" class="select"><option value="">General</option><option value="yes">Comienza A</option><option value="no">Comienza B</option></select></label><label>Métrica<select id="metric" class="select"></select></label></div>
-    <details><summary>Filtros avanzados de posición</summary><p>Comenzar depende de los dados. Sur y norte son las posiciones del tablero y no determinan quién empieza. La posición filtra al bot A.</p><label>Posición de A <select id="side" class="select"><option value="">Ambas</option><option value="0">Sur</option><option value="1">Norte</option></select></label></details>
+    <div class="filters"><label>Enfrentamiento<select id="pair" class="select"></select></label><label id="view-filter">Vista<select id="starts" class="select"><option value="">Ambas</option><option value="yes">Comienza A</option><option value="no">Comienza B</option></select></label></div>
+    <details id="position-filter"><summary>Filtros avanzados de posición</summary><p>Comenzar depende de los dados. Sur y norte son las posiciones del tablero y no determinan quién empieza. La posición filtra al bot A.</p><label>Posición de A <select id="side" class="select"><option value="">Ambas</option><option value="0">Sur</option><option value="1">Norte</option></select></label></details>
     <div id="results"></div>
     <details><summary>Tabla exacta de medidas y rachas</summary><div id="exact"></div></details>
   </section>
