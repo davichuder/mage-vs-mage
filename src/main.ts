@@ -1,5 +1,6 @@
 import './style.css';
 import { CARDS } from './game/cards.ts';
+import { CARD_LORE, CARD_ORIGIN } from './game/card-lore.ts';
 import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
 import type { CardDefinition, AttackType } from './game/cards.ts';
@@ -120,8 +121,14 @@ function cardFace(card: CardDefinition, owner?: Owner): string {
   return `<span class="game-card-top"><span class="family-label">${glyph(card)}${names[card.family]}</span>${cost(card)}</span><span class="card-illustration">${cardToken(card, owner)}</span><h3>${escape(card.name)}</h3><span class="card-statline">${cardStats(card)}</span>`;
 }
 
+function cardOrigin(card: CardDefinition): string {
+  const origin = CARD_ORIGIN[card.id];
+  return origin ? `<p><b>Origen:</b> ${escape(origin)}</p>` : '';
+}
+
 function cardReference(card: CardDefinition, owner?: Owner): string {
-  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${cardEffects(card)}`;
+  const lore = CARD_LORE[card.id];
+  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cardOrigin(card)}${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${cardEffects(card)}${lore ? `<details class="card-effects"><summary>Lore</summary><p>${escape(lore)}</p></details>` : ''}`;
 }
 
 function header(inMatch = false): string {
