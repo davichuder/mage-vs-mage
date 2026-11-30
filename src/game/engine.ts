@@ -38,7 +38,7 @@ export interface Unit {
 
 export type Pending =
   | { kind: 'opportunity'; owner: Owner; target: string; cell: number }
-  | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: 'anchor' | 'overstimulate'; attacker?: string }
+  | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: Effect; attacker?: string }
   | { kind: 'reincarnate'; owner: Owner; card: CardInstance };
 
 export interface Roll { label: string; values: number[]; owners?: Owner[] }
@@ -199,16 +199,17 @@ function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>
   const target = unitById(game, pending.target);
   if (pending.printedEffect === 'anchor') return target && target.owner !== pending.owner ? ['anchor'] : [];
   if (pending.printedEffect === 'overstimulate') return unitById(game, pending.attacker) ? ['overstimulate'] : [];
+  const eligible = (choices: Effect[]) => pending.printedEffect ? choices.filter(effect => effect === pending.printedEffect) : choices;
   if (pending.attackType === 'physical') {
     if (!target) return [];
     const back = target.cell + (target.owner === 0 ? -6 : 6);
     const effects: Effect[] = ['bleed', 'rend'];
     if (back >= 0 && back < 24 && !game.units.some(unit => unit.cell === back)) effects.unshift('push');
-    return effects;
+    return eligible(effects);
   }
-  if (target) return ['vertigo'];
+  if (target) return eligible(['vertigo']);
   const victim = game.players[other(pending.owner)];
-  return victim.hand.length ? ['amnesia', 'delirium'] : ['delirium'];
+  return eligible(victim.hand.length ? ['amnesia', 'delirium'] : ['delirium']);
 }
 
 function playActions(game: Game): Action[] {

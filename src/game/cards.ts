@@ -17,7 +17,7 @@ export interface CardDefinition {
   res?: number;
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
-  attackEffect?: 'anchor' | 'overstimulate';
+  attackEffect?: 'anchor' | 'overstimulate' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium';
   text: string;
 }
 
@@ -37,7 +37,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
-  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect === 'anchor' || card.attackEffect === 'overstimulate').map(card => [card.id, card as CardDefinition])),
+  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 
 export interface CardInstance { uid: string; id: CardId }
