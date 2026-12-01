@@ -1,6 +1,6 @@
 import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
 import type { CardInstance } from '../cards.ts';
-import { attackActions, attackDamage, column, equippedItems, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
+import { attackActions, attackDamage, column, equippedItems, incomingDamage, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
 import type { MediumObservation } from './types.ts';
 import type { Action, Rng, Unit } from '../engine.ts';
 
@@ -29,6 +29,7 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
   if (card.spellEffect === 'draw') return Math.min(2, player.deckCount) * 2 - 1;
   if (card.spellEffect === 'draw-grave') return Math.min(2, player.grave.length) * 2 - 1;
   if (card.spellEffect === 'steal') return view.players[other(view.owner)].handCount ? 2 : -1;
+  if (card.weaken || card.spellEffect === 'fracture' || card.spellEffect === 'ward') return 2;
   if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;
   return view.units.some(unit => unit.owner === view.owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)) ? 1.5 : -1;
@@ -38,10 +39,10 @@ function attackValue(action: Action, view: MediumObservation, units = view.units
   const attacker = units.find(unit => unit.card.uid === action.unit)!;
   const target = units.find(unit => unit.card.uid === action.target);
   const enemy = view.players[other(attacker.owner)];
-  if ([...equippedItems(attacker), ...(target ? equippedItems(target) : [])].some(item => item.id.startsWith('E'))) {
+  if (attacker.weakenUntil || target?.fractured || target?.warded || [...equippedItems(attacker), ...(target ? equippedItems(target) : [])].some(item => item.id.startsWith('E'))) {
     const normal = attackDamage(attacker, target, action.attackType!, false);
     const critical = attackDamage(attacker, target, action.attackType!, true);
-    const value = (hit: typeof normal) => target ? Math.min(remainingRes(target), hit.physical + hit.mental) : Math.min(enemy.health, hit.physical) + Math.min(enemy.sanity, hit.mental);
+    const value = (hit: typeof normal) => target ? Math.min(remainingRes(target), incomingDamage(target, hit.physical + hit.mental)) : Math.min(enemy.health, hit.physical) + Math.min(enemy.sanity, hit.mental);
     const veil = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E23') && !target.evadeUsed;
     const hiisi = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E30') && (target.evadeAttempts ?? 0) < 4;
     return (veil ? 0 : (5 * value(normal) * (hiisi ? 0.5 : 1) + value(critical)) / 6) + (target ? equippedItems(target).length : 0);

@@ -35,6 +35,8 @@ S03–S06 and S16–S18 are also opt-in. Balance heals the lower Mage bar (or bo
 
 S13–S15 and S24 are opt-in gear spells. Disarm sends the chosen enemy item to its bearer's grave; Usurp transfers it to an allied open family slot. Arsenal Swap checks both destinations before exchanging exact items. Sepulchral Forge equips a chosen item from the caster's grave. Loss of endurance bonuses settles after the complete transfer.
 
+S20, S21, S38 and S39 temporarily weaken an enemy through the end of its next own Combat; repeated copies of the same weakening do not stack. Attack channels and terrestrial movement have a floor of one, without creating absent channels or affecting Astral movement. S25 and S26 mark a creature's next positive attack damage after defenses, respectively doubling it or halving it rounded down. Dodges and fully prevented hits preserve the marks; a ward can consume itself while reducing one damage to zero. These spells remain opt-in.
+
 E13, E23 and E30 are also available in explicit recipes. Needle bypasses evasion but not reductions; Veil dodges the first ordinary hit after equip. Hiisi attempts up to four dodges each player's turn, including opportunity hits, succeeding only when its die strictly beats the attack die.
 
 E15 (Teletransportador) rolls once per eligible terrestrial bearer when its player enters Maneuver. Rolls 1–3 leave normal movement unchanged; 4–6 grant Astral movement without an opportunity attack. The public result is used automatically, with no mode choice.

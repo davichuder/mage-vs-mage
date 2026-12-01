@@ -40,6 +40,9 @@ export interface Unit {
   evadeUsed?: boolean;
   evadeAttempts?: number;
   statusShieldUsed?: boolean;
+  weakenUntil?: Partial<Record<NonNullable<CardDefinition['weaken']>, number>>;
+  fractured?: true;
+  warded?: true;
   printed?: Partial<Record<Effect | 'doomed', number>>;
 }
 
@@ -205,7 +208,7 @@ export function movementPaths(game: Game, unit: Unit): number[][] {
       row(cell) === rear(unit.owner) || row(cell) === front(unit.owner) || row(cell) === front(enemy) || (frontEmpty && row(cell) === rear(enemy)),
     ).map(cell => [cell]);
   }
-  const limit = (base === 'astral' ? 1 : base) + Number(unit.printed?.overstimulate !== undefined && !unit.attacked) + (base === 'astral' ? 0 : Number(hasEquipment(unit, 'E01')) + 2 * Number(hasEquipment(unit, 'E27')));
+  const limit = Math.max(1, (base === 'astral' ? 1 : base) + Number(unit.printed?.overstimulate !== undefined && !unit.attacked) + (base === 'astral' ? 0 : Number(hasEquipment(unit, 'E01')) + 2 * Number(hasEquipment(unit, 'E27')) - Number(unit.weakenUntil?.move !== undefined)));
   const destinations = new Map<number, number[]>();
   function visit(cell: number, path: number[]) {
     if (path.length >= limit) return;
@@ -288,6 +291,15 @@ function playActions(game: Game): Action[] {
               unit.owner === owner && unit[status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'] !== undefined);
             actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
           }
+        } else if (card.weaken) {
+          const stat = card.weaken;
+          const targets = game.units.filter(unit => unit.owner !== owner && unit.weakenUntil?.[stat] === undefined &&
+            (stat === 'base' || (stat === 'move' ? CARDS[unit.card.id].mov !== 'astral' :
+              (hasEquipment(unit, 'H02') ? ['physical', 'mental'] as const : [CARDS[unit.card.id].attack!]).some(type => attackDamage(unit, undefined, type, false)[stat] > 0))));
+          actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+        } else if (card.spellEffect === 'fracture' || card.spellEffect === 'ward') {
+          actions.push(...game.units.filter(unit => card.spellEffect === 'ward' ? unit.owner === owner && !unit.warded : unit.owner !== owner && !unit.fractured)
+            .map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.spellEffect === 'forge') {
           for (const ally of game.units.filter(unit => unit.owner === owner)) for (const item of player.grave.filter(c => CARDS[c.id].kind === 'equipment' && canEquip(ally, CARDS[c.id])))
             actions.push({ type: 'play', card: instance.uid, source, target: ally.card.uid, choice: item.uid });
@@ -439,6 +451,10 @@ function cleanup(game: Game): void {
   for (const unit of game.units.filter(unit => unit.owner === game.active)) {
     if (unit.stunUntil !== undefined && unit.stunUntil <= player.turns) delete unit.stunUntil;
     if (unit.bleedOn !== undefined && unit.bleedOn <= player.turns) delete unit.bleedOn;
+    if (unit.weakenUntil) {
+      for (const stat of Object.keys(unit.weakenUntil) as (keyof typeof unit.weakenUntil)[]) if (unit.weakenUntil[stat]! <= player.turns) delete unit.weakenUntil[stat];
+      if (!Object.keys(unit.weakenUntil).length) delete unit.weakenUntil;
+    }
     if (unit.printed) {
       for (const effect of ['anchor', 'overstimulate', 'bloodlust'] as const) if (unit.printed[effect] !== undefined && unit.printed[effect]! <= player.turns) delete unit.printed[effect];
       if (!Object.keys(unit.printed).length) delete unit.printed;
@@ -564,6 +580,12 @@ function play(game: Game, action: Action, rng: Rng): void {
     equip(unit, instance);
   }
   else {
+    if (card.weaken) {
+      const target = unitById(game, action.target)!;
+      (target.weakenUntil ??= {})[card.weaken] = game.players[target.owner].turns + 1;
+    }
+    if (card.spellEffect === 'fracture') unitById(game, action.target)!.fractured = true;
+    if (card.spellEffect === 'ward') unitById(game, action.target)!.warded = true;
     if (card.spellEffect === 'forge') {
       const item = player.grave.find(c => c.uid === action.choice)!;
       player.grave = player.grave.filter(c => c.uid !== item.uid);
@@ -665,6 +687,16 @@ function ordinaryEvades(game: Game, attacker: Unit, target: Unit, result: number
   return hiisiEvades(game, target, false, result, rng);
 }
 
+export const incomingDamage = (target: Unit, amount: number) => Math.floor(amount * (target.fractured ? 2 : 1) / (target.warded ? 2 : 1));
+
+function consumeIncomingDamage(target: Unit, amount: number): number {
+  if (amount <= 0) return amount;
+  const modified = incomingDamage(target, amount);
+  delete target.fractured;
+  delete target.warded;
+  return modified;
+}
+
 function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { dealt: number; applied?: number } {
   if (amount > 0 && target.printed?.guard !== undefined && !hasEquipment(attacker, 'E06')) {
     delete target.printed.guard;
@@ -672,6 +704,7 @@ function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { 
     game.log.push({ text: 'Guardia reduce el daño en 1.' });
   }
   if (amount > 0 && target.printed?.spotlight !== undefined) amount++;
+  amount = consumeIncomingDamage(target, amount);
   const dealt = amount;
   amount = redistributeHit(game, target, attacker, amount);
   if (!unitById(game, target.card.uid)) return { dealt };
@@ -686,10 +719,13 @@ function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { 
 
 export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
   const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
-  const base = CARDS[attacker.card.id].atk! + Number(attacker.printed?.bloodlust !== undefined);
+  const base = Math.max(1, CARDS[attacker.card.id].atk! - (attacker.weakenUntil?.base === undefined ? 0 : 2)) + Number(attacker.printed?.bloodlust !== undefined);
   const mythic = hasEquipment(attacker, 'E31') ? attacker.moved ? 1 : 2 : 0;
-  let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic + (critical && criticalType === 'physical' ? 2 : 0);
+  let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic;
   let mental = (type === 'mental' ? base : 0) + Number(hasEquipment(attacker, 'E18')) + mythic;
+  if (physical > 1 && attacker.weakenUntil?.physical !== undefined) physical--;
+  if (mental > 1 && attacker.weakenUntil?.mental !== undefined) mental--;
+  if (critical && criticalType === 'physical') physical += 2;
   if (target && !hasEquipment(attacker, 'E06')) {
     physical = Math.max(0, physical - Number(hasEquipment(target, 'E03')) - Number(hasEquipment(target, 'E26')));
     mental = Math.max(0, mental - Number(hasEquipment(target, 'E16')) - Number(hasEquipment(target, 'E26')));
@@ -826,7 +862,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       const mover = unitById(next, pending.target)!;
       const result = die(next, `Oportunidad de ${CARDS[unitById(next, action.unit)!.card.id].name}`, rng, pending.owner);
       next.pending = undefined;
-      if (result >= 3 && !hiisiEvades(next, mover, hasEquipment(unitById(next, action.unit)!, 'E13'), result, rng)) strikeUnit(next, unitById(next, action.unit)!, mover, 1);
+      if (result >= 3 && !hiisiEvades(next, mover, hasEquipment(unitById(next, action.unit)!, 'E13'), result, rng)) strikeUnit(next, unitById(next, action.unit)!, mover, consumeIncomingDamage(mover, 1));
       completeMove(next, pending.target, pending.cell);
       break;
     }

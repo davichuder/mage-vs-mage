@@ -79,6 +79,9 @@ export function mediumObservation(game: Game): MediumObservation {
       ...(unit.evadeUsed === undefined ? {} : { evadeUsed: unit.evadeUsed }),
       ...(unit.evadeAttempts === undefined ? {} : { evadeAttempts: unit.evadeAttempts }),
       ...(unit.statusShieldUsed === undefined ? {} : { statusShieldUsed: unit.statusShieldUsed }),
+      ...(unit.fractured === true ? { fractured: true as const } : {}),
+      ...(unit.warded === true ? { warded: true as const } : {}),
+      ...(unit.weakenUntil ? { weakenUntil: Object.fromEntries((['base', 'move', 'physical', 'mental'] as const).flatMap(key => typeof unit.weakenUntil?.[key] === 'number' ? [[key, unit.weakenUntil[key]]] : [])) } : {}),
       ...publicMovementTimers(unit.printed),
     })),
     pending: pending ? pending.kind === 'recover'
