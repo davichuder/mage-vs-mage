@@ -81,6 +81,8 @@ export function mediumObservation(game: Game): MediumObservation {
       ...(unit.statusShieldUsed === undefined ? {} : { statusShieldUsed: unit.statusShieldUsed }),
       ...(unit.fractured === true ? { fractured: true as const } : {}),
       ...(unit.warded === true ? { warded: true as const } : {}),
+      ...(unit.mirrorAttack === true ? { mirrorAttack: true as const } : {}),
+      ...(unit.resBonus !== undefined ? { resBonus: unit.resBonus } : {}),
       ...(unit.weakenUntil ? { weakenUntil: Object.fromEntries((['base', 'move', 'physical', 'mental'] as const).flatMap(key => typeof unit.weakenUntil?.[key] === 'number' ? [[key, unit.weakenUntil[key]]] : [])) } : {}),
       ...publicMovementTimers(unit.printed),
     })),

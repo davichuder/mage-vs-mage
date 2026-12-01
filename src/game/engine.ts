@@ -36,6 +36,8 @@ export interface Unit {
   equipment?: CardInstance;
   extraEquipment?: CardInstance[];
   tarascaRes?: number;
+  resBonus?: number;
+  mirrorAttack?: true;
   astralReady?: boolean;
   evadeUsed?: boolean;
   evadeAttempts?: number;
@@ -90,7 +92,7 @@ export const column = (cell: number) => cell % 6;
 export const front = (owner: Owner) => owner === 0 ? 1 : 2;
 export const rear = (owner: Owner) => owner === 0 ? 0 : 3;
 export const coordinate = (cell: number) => `${'ABCDEF'[column(cell)]}${row(cell) + 1}`;
-export const remainingRes = (unit: Unit) => CARDS[unit.card.id].res! + (unit.tarascaRes ?? 0) + (hasEquipment(unit, 'E09') ? 2 : 0) - unit.resPenalty - unit.damage;
+export const remainingRes = (unit: Unit) => CARDS[unit.card.id].res! + (unit.tarascaRes ?? 0) + (unit.resBonus ?? 0) + (hasEquipment(unit, 'E09') ? 2 : 0) - unit.resPenalty - unit.damage;
 export const decisionOwner = (game: Game): Owner => game.pending?.owner ?? game.active;
 export const unitById = (game: Game, id?: string) => game.units.find(unit => unit.card.uid === id);
 export const equippedItems = (unit: Unit): CardInstance[] => [...(unit.equipment ? [unit.equipment] : []), ...(unit.extraEquipment ?? [])];
@@ -299,6 +301,9 @@ function playActions(game: Game): Action[] {
           actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.spellEffect === 'fracture' || card.spellEffect === 'ward') {
           actions.push(...game.units.filter(unit => card.spellEffect === 'ward' ? unit.owner === owner && !unit.warded : unit.owner !== owner && !unit.fractured)
+            .map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+        } else if (card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res' || card.spellEffect === 'mirror') {
+          actions.push(...game.units.filter(unit => card.spellEffect === 'lower-res' ? unit.owner !== owner && remainingRes(unit) + unit.damage > 1 : unit.owner === owner && (card.spellEffect !== 'mirror' || !unit.mirrorAttack))
             .map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.spellEffect === 'forge') {
           for (const ally of game.units.filter(unit => unit.owner === owner)) for (const item of player.grave.filter(c => CARDS[c.id].kind === 'equipment' && canEquip(ally, CARDS[c.id])))
@@ -586,6 +591,15 @@ function play(game: Game, action: Action, rng: Rng): void {
     }
     if (card.spellEffect === 'fracture') unitById(game, action.target)!.fractured = true;
     if (card.spellEffect === 'ward') unitById(game, action.target)!.warded = true;
+    if (card.spellEffect === 'mirror') unitById(game, action.target)!.mirrorAttack = true;
+    if (card.spellEffect === 'raise-res' || card.spellEffect === 'lower-res') {
+      const target = unitById(game, action.target)!;
+      if (card.spellEffect === 'raise-res') target.resBonus = (target.resBonus ?? 0) + 2;
+      else {
+        target.resPenalty += Math.min(2, remainingRes(target) + target.damage - 1);
+        damageUnit(game, target, 0);
+      }
+    }
     if (card.spellEffect === 'forge') {
       const item = player.grave.find(c => c.uid === action.choice)!;
       player.grave = player.grave.filter(c => c.uid !== item.uid);
@@ -719,7 +733,7 @@ function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { 
 
 export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
   const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
-  const base = Math.max(1, CARDS[attacker.card.id].atk! - (attacker.weakenUntil?.base === undefined ? 0 : 2)) + Number(attacker.printed?.bloodlust !== undefined);
+  const base = Math.max(1, CARDS[attacker.mirrorAttack && target ? target.card.id : attacker.card.id].atk! - (attacker.weakenUntil?.base === undefined ? 0 : 2)) + Number(attacker.printed?.bloodlust !== undefined);
   const mythic = hasEquipment(attacker, 'E31') ? attacker.moved ? 1 : 2 : 0;
   let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic;
   let mental = (type === 'mental' ? base : 0) + Number(hasEquipment(attacker, 'E18')) + mythic;
@@ -739,6 +753,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   const result = die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng);
   const target = unitById(game, action.target);
   const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, result === 6);
+  if (target) delete attacker.mirrorAttack;
   attacker.attacked = true;
   if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const dodged = !!target && ordinaryEvades(game, attacker, target, result, rng);
