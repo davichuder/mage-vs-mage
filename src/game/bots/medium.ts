@@ -25,6 +25,11 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
     return Math.min(3, 20 - bar) * (bar <= 5 ? 2 : 1.2) - 1;
   }
   if (card.id === 'M04') return Math.max(0, ...player.grave.filter(c => CARDS[c.id].family === 'mind' && CARDS[c.id].kind === 'creature').map(c => cardValue(c, view))) * 0.7 - 1;
+  if (card.id === 'S03') return (player.health === player.sanity ? 2 * Math.min(2, 20 - player.health) : Math.min(4, 20 - Math.min(player.health, player.sanity))) * 1.2 - 1;
+  if (card.spellEffect === 'draw') return Math.min(2, player.deckCount) * 2 - 1;
+  if (card.spellEffect === 'draw-grave') return Math.min(2, player.grave.length) * 2 - 1;
+  if (card.spellEffect === 'steal') return view.players[other(view.owner)].handCount ? 2 : -1;
+  if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;
   return view.units.some(unit => unit.owner === view.owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)) ? 1.5 : -1;
 }
@@ -99,6 +104,10 @@ function utility(action: Action, view: MediumObservation): number {
     }
     if (card.id === 'H03') return value + (remainingRes(target!) <= 2 ? 4 : 1) + (enemy.sanity <= 2 ? 15 : 0);
     if (card.id === 'M04') return cardValue(player.grave.find(card => card.uid === action.target)!, view) * 0.7 - 0.5;
+    if (card.recallKind) {
+      const recalled = player.grave.find(item => item.uid === action.target)!;
+      return CARDS[recalled.id].recallKind ? 1 : cardValue(recalled, view) * 0.7 - 0.5;
+    }
     if (card.kind === 'equipment') {
       const equipped = target!.equipment ? { ...target!, extraEquipment: [...(target!.extraEquipment ?? []), instance] } : { ...target!, equipment: instance };
       const units = view.units.map(piece => piece === target ? equipped : piece);

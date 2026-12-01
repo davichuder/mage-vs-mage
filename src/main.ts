@@ -313,7 +313,7 @@ function commandPanel(): string {
     if (end && (state.phase !== 'discard' || cleanupNoticeComplete)) content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
   }
   const selected = player.hand.find(c => c.uid === selectedCard);
-  const choosingRecall = selected?.id === 'M04' && castSource !== undefined;
+  const choosingRecall = !!selected && (selected.id === 'M04' || !!CARD_BY_ID[selected.id].recallKind) && castSource !== undefined;
   const choosingType = attackTarget !== undefined;
   if (choosingType) content = `<h2>Tipo de ataque</h2><p>Elige cómo atacar al objetivo.</p>${actions.filter(action => action.type === 'attack' && action.unit === selectedUnit && action.target === attackTarget).map(action => actionButton(action, action.attackType === 'physical' ? 'Físico' : 'Mental')).join('')}`;
   if (!shownRoll && !busy && ((state.pending && !(state.pending.kind === 'effect' && actions.length === 1)) || choosingRecall || choosingType || state.phase === 'finished')) {

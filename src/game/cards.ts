@@ -20,6 +20,9 @@ export interface CardDefinition {
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
   attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
+  healing?: { bar: 'health' | 'sanity' | 'lower'; amount: number };
+  spellEffect?: 'draw' | 'draw-grave' | 'steal';
+  recallKind?: CardDefinition['kind'];
   statusSpell?: { apply: 'push' | 'bleed' | 'vertigo' } | { remove: 'bleed' | 'vertigo' | 'delirium' };
   text: string;
 }
@@ -41,7 +44,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
   ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
-  ...Object.fromEntries((['S07', 'S08', 'S09', 'S10', 'S11', 'S12'] as const).map(id => [id, TRIO_SPELLS[id]])),
+  ...Object.fromEntries((['S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S16', 'S17', 'S18'] as const).map(id => [id, TRIO_SPELLS[id]])),
   ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 

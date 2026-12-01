@@ -269,6 +269,10 @@ function playActions(game: Game): Action[] {
               unit.owner === owner && unit[status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'] !== undefined);
             actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
           }
+        } else if (card.recallKind) {
+          actions.push(...player.grave.filter(c => CARDS[c.id].kind === card.recallKind).map(c => ({ type: 'play' as const, card: instance.uid, source, target: c.uid })));
+        } else if ((card.spellEffect === 'draw' && !player.deck.length) || (card.spellEffect === 'draw-grave' && !player.grave.length) || (card.spellEffect === 'steal' && !game.players[other(owner)].hand.length)) {
+          continue;
         } else if (card.id === 'H03') {
           actions.push(...game.units.filter(unit => unit.owner !== owner && [1, 2].includes(row(unit.cell))).map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.id === 'M04') {
@@ -540,7 +544,21 @@ function play(game: Game, action: Action, rng: Rng): void {
     }
     if (card.id === 'C04') player.health = Math.min(20, player.health + 3);
     if (card.id === 'M03') player.sanity = Math.min(20, player.sanity + 3);
-    if (card.id === 'M04') {
+    if (card.healing) {
+      const { health, sanity } = player;
+      const { bar, amount } = card.healing;
+      player.health = Math.min(20, health + (bar === 'health' || (bar === 'lower' && health < sanity) ? amount : bar === 'lower' && health === sanity ? amount / 2 : 0));
+      player.sanity = Math.min(20, sanity + (bar === 'sanity' || (bar === 'lower' && sanity < health) ? amount : bar === 'lower' && health === sanity ? amount / 2 : 0));
+    }
+    if (card.spellEffect === 'draw') player.hand.push(...player.deck.splice(0, 2));
+    if (card.spellEffect === 'draw-grave') {
+      for (let i = 0; i < 2 && player.grave.length; i++) player.hand.push(...player.grave.splice(randomIndex(player.grave.length, rng), 1));
+    }
+    if (card.spellEffect === 'steal') {
+      const hand = game.players[other(game.active)].hand;
+      player.hand.push(...hand.splice(randomIndex(hand.length, rng), 1));
+    }
+    if (card.id === 'M04' || card.recallKind) {
       const recalled = player.grave.find(c => c.uid === action.target)!;
       player.grave = player.grave.filter(c => c.uid !== recalled.uid);
       player.hand.push(recalled);

@@ -45,6 +45,17 @@ function ranked(actions: readonly Action[], view: MediumObservation, count: numb
 
 function project(game: Game, action: Action, face: number, base: MediumObservation): Game {
   const rng = () => (face - 0.5) / 6;
+  const instance = action.type === 'play' ? game.players[game.active].hand.find(card => card.uid === action.card) : undefined;
+  const card = instance && CARDS[instance.id];
+  if (instance && (card?.spellEffect === 'draw' || card?.spellEffect === 'steal')) {
+    // Unknown cards cannot be projected; pay the public cost without guessing identities.
+    const next = structuredClone(game);
+    const player = next.players[next.active];
+    player.hand = player.hand.filter(item => item.uid !== instance.uid);
+    player.grave.push(instance);
+    player.matter -= card.matter; player.focus -= card.focus;
+    return next;
+  }
   let next = applyAction(game, action, rng);
   while (next.pending) {
     const actions = legalActions(next);
