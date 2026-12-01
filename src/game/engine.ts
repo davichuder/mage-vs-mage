@@ -1,5 +1,5 @@
 import { PLAYABLE_CARD_BY_ID as CARDS, makeDeck } from './cards.ts';
-import type { AttackType, CardId, CardInstance } from './cards.ts';
+import type { AttackType, CardDefinition, CardId, CardInstance } from './cards.ts';
 import { effectNames } from './attack-effects.ts';
 
 export type Owner = 0 | 1;
@@ -73,6 +73,7 @@ export interface Action {
   card?: string;
   unit?: string;
   target?: string;
+  item?: string;
   cell?: number;
   source?: number;
   path?: number[];
@@ -90,6 +91,24 @@ export const remainingRes = (unit: Unit) => CARDS[unit.card.id].res! + (unit.tar
 export const decisionOwner = (game: Game): Owner => game.pending?.owner ?? game.active;
 export const unitById = (game: Game, id?: string) => game.units.find(unit => unit.card.uid === id);
 export const equippedItems = (unit: Unit): CardInstance[] => [...(unit.equipment ? [unit.equipment] : []), ...(unit.extraEquipment ?? [])];
+const canEquip = (unit: Unit, card: CardDefinition, replacing?: string) => !equippedItems(unit).some(item => item.uid !== replacing && CARDS[item.id].family === card.family);
+function equip(unit: Unit, item: CardInstance): void {
+  if (unit.equipment) (unit.extraEquipment ??= []).push(item);
+  else unit.equipment = item;
+  if (item.id === 'E23') delete unit.evadeUsed;
+  if (item.id === 'E30') delete unit.evadeAttempts;
+  if (item.id === 'E07') delete unit.statusShieldUsed;
+}
+function unequip(unit: Unit, item: CardInstance): void {
+  const remaining = equippedItems(unit).filter(gear => gear.uid !== item.uid);
+  unit.equipment = remaining.shift();
+  if (remaining.length) unit.extraEquipment = remaining; else delete unit.extraEquipment;
+  if (item.id === 'E07') delete unit.statusShieldUsed;
+  if (item.id === 'E23') delete unit.evadeUsed;
+  if (item.id === 'E29') delete unit.tarascaRes;
+  if (item.id === 'E30') delete unit.evadeAttempts;
+  if (item.id === 'E15') delete unit.astralReady;
+}
 const hasEquipment = (unit: Unit, id: CardId) => equippedItems(unit).some(item => item.id === id);
 export const actionKey = (action: Action) => JSON.stringify(Object.fromEntries(Object.entries(action).sort(([a], [b]) => a.localeCompare(b))));
 
@@ -257,7 +276,7 @@ function playActions(game: Game): Action[] {
       const cells = [...freeCells(game, front(owner)), ...(card.id === 'H01' ? freeCells(game, front(other(owner))) : [])];
       actions.push(...cells.map(cell => ({ type: 'play' as const, card: instance.uid, cell })));
     } else if (card.kind === 'equipment') {
-      actions.push(...game.units.filter(unit => unit.owner === owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
+      actions.push(...game.units.filter(unit => unit.owner === owner && canEquip(unit, card)).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
     } else {
       for (const source of freeCells(game, rear(owner))) {
         if (card.statusSpell) {
@@ -268,6 +287,19 @@ function playActions(game: Game): Action[] {
             const targets = game.units.filter(unit => 'apply' in status ? unit.owner !== owner && canApplyStatus(game, unit, status.apply) :
               unit.owner === owner && unit[status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'] !== undefined);
             actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+          }
+        } else if (card.spellEffect === 'forge') {
+          for (const ally of game.units.filter(unit => unit.owner === owner)) for (const item of player.grave.filter(c => CARDS[c.id].kind === 'equipment' && canEquip(ally, CARDS[c.id])))
+            actions.push({ type: 'play', card: instance.uid, source, target: ally.card.uid, choice: item.uid });
+        } else if (card.spellEffect === 'disarm' || card.spellEffect === 'usurp' || card.spellEffect === 'swap-gear') {
+          for (const foe of game.units.filter(unit => unit.owner !== owner)) for (const incoming of equippedItems(foe)) {
+            const play = { type: 'play' as const, card: instance.uid, source, target: foe.card.uid, choice: incoming.uid };
+            if (card.spellEffect === 'disarm') actions.push(play);
+            else for (const ally of game.units.filter(unit => unit.owner === owner)) {
+              if (card.spellEffect === 'usurp' && canEquip(ally, CARDS[incoming.id])) actions.push({ ...play, unit: ally.card.uid });
+              if (card.spellEffect === 'swap-gear') for (const outgoing of equippedItems(ally))
+                if (canEquip(ally, CARDS[incoming.id], outgoing.uid) && canEquip(foe, CARDS[outgoing.id], incoming.uid)) actions.push({ ...play, unit: ally.card.uid, item: outgoing.uid });
+            }
           }
         } else if (card.recallKind) {
           actions.push(...player.grave.filter(c => CARDS[c.id].kind === card.recallKind).map(c => ({ type: 'play' as const, card: instance.uid, source, target: c.uid })));
@@ -529,13 +561,29 @@ function play(game: Game, action: Action, rng: Rng): void {
   if (card.kind === 'creature') game.units.push(makeUnit(instance, game.active, action.cell!, player.turns));
   else if (card.kind === 'equipment') {
     const unit = unitById(game, action.target)!;
-    if (unit.equipment) (unit.extraEquipment ??= []).push(instance);
-    else unit.equipment = instance;
-    if (instance.id === 'E23') delete unit.evadeUsed;
-    if (instance.id === 'E30') delete unit.evadeAttempts;
-    if (instance.id === 'E07') delete unit.statusShieldUsed;
+    equip(unit, instance);
   }
   else {
+    if (card.spellEffect === 'forge') {
+      const item = player.grave.find(c => c.uid === action.choice)!;
+      player.grave = player.grave.filter(c => c.uid !== item.uid);
+      equip(unitById(game, action.target)!, item);
+    } else if (card.spellEffect === 'disarm' || card.spellEffect === 'usurp' || card.spellEffect === 'swap-gear') {
+      const foe = unitById(game, action.target)!;
+      const incoming = equippedItems(foe).find(c => c.uid === action.choice)!;
+      const ally = unitById(game, action.unit);
+      unequip(foe, incoming);
+      if (ally) {
+        if (action.item) {
+          const outgoing = equippedItems(ally).find(c => c.uid === action.item)!;
+          unequip(ally, outgoing);
+          equip(foe, outgoing);
+        }
+        equip(ally, incoming);
+      } else game.players[foe.owner].grave.push(incoming);
+      damageUnit(game, foe, 0);
+      if (ally && unitById(game, ally.card.uid)) damageUnit(game, ally, 0);
+    }
     if (card.statusSpell) {
       const status = card.statusSpell;
       if ('apply' in status) applyUnitEffect(game, unitById(game, action.target)!, status.apply);

@@ -251,6 +251,13 @@ function describeAction(action: Action): string {
   }
   if (action.type === 'play') {
     if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
+    if (action.choice) {
+      const target = unitById(game!, action.target);
+      const ally = unitById(game!, action.unit);
+      const item = [...game!.players[game!.active].grave, ...game!.units.flatMap(equippedItems)].find(card => card.uid === action.choice);
+      const outgoing = ally && equippedItems(ally).find(card => card.uid === action.item);
+      if (item && target) return `${CARD_BY_ID[item.id].name} (${item.uid}) · ${CARD_BY_ID[target.card.id].name} ${coordinate(target.cell)}${ally ? ` → ${CARD_BY_ID[ally.card.id].name} ${coordinate(ally.cell)}` : ''}${outgoing ? ` ↔ ${CARD_BY_ID[outgoing.id].name} (${outgoing.uid})` : ''}`;
+    }
     if (action.target) {
       const unit = unitById(game!, action.target);
       const recalled = game!.players[game!.active].grave.find(c => c.uid === action.target);
@@ -712,6 +719,7 @@ app.addEventListener('click', event => {
     const piece = game.units.find(unit => unit.cell === cell);
     const matches = candidates.filter(action => action.cell === cell || (piece && (action.target === piece.card.uid || (action.type === 'opportunity' && action.unit === piece.card.uid))));
     if (piece && matches.filter(action => action.type === 'attack').length > 1) { attackTarget = piece.card.uid; render(); return; }
+    if (matches.length > 1 && matches.some(action => action.choice)) { render(); return; }
     const action = matches[0];
     if (action) { perform(action); return; }
     resetSelection(); selectedUnit = piece?.card.uid; render();

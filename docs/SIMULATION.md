@@ -33,6 +33,8 @@ Explicit recipes also support S07–S12: remove allied Bleed or Vertigo, remove 
 
 S03–S06 and S16–S18 are also opt-in. Balance heals the lower Mage bar (or both on a tie), capped at 20. Provisions draws up to two cards in deck order; it does not recycle the grave. Grave Echoes returns up to two random own-grave cards, and Veiled Hand transfers one random opposing hand card without publicly identifying it. The three selected recalls return the chosen own-grave creature, spell or equipment occurrence. C04 and M03 remain the original first two healing spells. Hard's search pays the public cost for draws and steals without inventing hidden cards.
 
+S13–S15 and S24 are opt-in gear spells. Disarm sends the chosen enemy item to its bearer's grave; Usurp transfers it to an allied open family slot. Arsenal Swap checks both destinations before exchanging exact items. Sepulchral Forge equips a chosen item from the caster's grave. Loss of endurance bonuses settles after the complete transfer.
+
 E13, E23 and E30 are also available in explicit recipes. Needle bypasses evasion but not reductions; Veil dodges the first ordinary hit after equip. Hiisi attempts up to four dodges each player's turn, including opportunity hits, succeeding only when its die strictly beats the attack die.
 
 E15 (Teletransportador) rolls once per eligible terrestrial bearer when its player enters Maneuver. Rolls 1–3 leave normal movement unchanged; 4–6 grant Astral movement without an opportunity attack. The public result is used automatically, with no mode choice.
