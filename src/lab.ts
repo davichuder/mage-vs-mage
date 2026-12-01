@@ -38,7 +38,7 @@ syncBotSelectors();
 for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.add(new Option(bot.label, bot.id));
 botB.value = 'medium';
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
-let batch: LabBatch | undefined, loading = true;
+let batch: LabBatch | undefined, loading = true, memoryOnly = false;
 const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
 const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
 let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,13 +139,13 @@ function render() {
   progress.max = session.total || 1; progress.value = records.length;
   counts.textContent = `Configuradas: ${session.total} · Procesadas: ${records.length} · Completadas: ${count('completed')} · Fallidas: ${count('failed')} · Limitadas: ${count('limited')} · Canceladas: ${count('cancelled')}`;
   const incompatible = !!batch && !supportsLabRevision(batch.revision);
-  status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida: ${session.problem}` : session.cancelling ? 'Cancelando simulación; conservando resultados procesados.' : session.running ? 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
+  status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida${memoryOnly ? ' (sin guardar)' : ''}: ${session.problem}` : session.cancelling ? `Cancelando simulación; conservando resultados procesados${memoryOnly ? ' sin guardar' : ''}.` : session.running ? memoryOnly ? 'Simulación en curso (sin guardar). Se perderá al recargar.' : 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : memoryOnly ? 'Resultados sin guardar. Se perderán al recargar y no se pueden reanudar.' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
   current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed}${session.snapshot ? ` · turno ${session.snapshot.turns}, acciones ${session.snapshot.actions}` : ''}` : '';
   cancel.disabled = !session.running || !!session.cancelling;
   start.disabled = loading || !!worker || incompatible;
   workers.disabled = loading || !!worker || incompatible;
-  clear.disabled = loading || !!worker || !batch;
-  resume.hidden = session.running || batch?.state !== 'pending' || incompatible;
+  clear.disabled = loading || !!worker || !batch || memoryOnly;
+  resume.hidden = session.running || batch?.state !== 'pending' || incompatible || memoryOnly;
   resume.disabled = loading || !!worker || incompatible;
   failures.innerHTML = records.filter(r => r.status !== 'completed').map(r => `<li>Partida ${r.index + 1}: ${escape(label(r.bots[0]))} (sur) vs ${escape(label(r.bots[1]))} (norte), semilla ${r.seed} · ${r.status === 'failed' ? 'Fallida' : r.status === 'limited' ? 'Limitada' : 'Cancelada'}${r.error ? `: ${escape(r.error)}` : ''}${r.snapshot ? ` · turno ${r.snapshot.turns}, acciones ${r.snapshot.actions}, vida ${r.snapshot.players.map(p => p.health).join(' / ')}, cordura ${r.snapshot.players.map(p => p.sanity).join(' / ')}` : ' · sin estado disponible'}</li>`).join('');
   failures.innerHTML = failures.innerHTML ? `<ul>${failures.innerHTML}</ul>` : '<p>No hay partidas incompletas.</p>';
@@ -197,7 +197,7 @@ function restore(saved?: SavedLab, running = false) {
 }
 async function restoreFromDisk(problem?: string) {
   loading = true;
-  try { restore(await withLabDatabase(readLab)); session.problem = problem; }
+  try { restore(await withLabDatabase(readLab)); memoryOnly = false; session.problem = problem; }
   catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo consultar el avance guardado.'; }
   finally { loading = false; render(); }
 }
@@ -209,7 +209,7 @@ function closeWorker() {
 }
 function stop(reason: string) {
   closeWorker(); session = { ...session, running: false, cancelling: false, current: undefined, snapshot: undefined };
-  void restoreFromDisk(reason);
+  if (memoryOnly) { session.problem = reason; render(); } else void restoreFromDisk(reason);
 }
 function armTimeout(instance: Worker) {
   if (timer) clearTimeout(timer);
@@ -224,7 +224,7 @@ function run(command: LabCommand) {
       if (worker !== instance) return;
       if (data.type === 'error') { stop(data.error); return; }
       if (data.type === 'ready') {
-        restore(data.saved, true); segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
+        restore(data.saved, true); memoryOnly = data.memoryOnly; segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
         timingTimer = setInterval(renderTiming, 1000); armTimeout(instance); render(); return;
       }
       if (data.type === 'result') countTimed(data.record);
@@ -243,8 +243,8 @@ form.addEventListener('submit', event => {
   const data = new FormData(form);
   const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as 30 | 96 | 384, seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
   try { planBatch(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
-  if (batch && !confirm('¿Reemplazar la última tanda guardada?')) return;
-  run({ type: 'start', config, expected: batch?.id });
+  if (batch && !memoryOnly && !confirm('¿Reemplazar la última tanda guardada?')) return;
+  run({ type: 'start', config, expected: memoryOnly ? undefined : batch?.id });
 });
 resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
 clear.addEventListener('click', async () => {
@@ -273,5 +273,5 @@ function scheduleRender(immediate: boolean) {
   else if (!pendingRender) pendingRender = setTimeout(() => { pendingRender = undefined; render(); }, 250);
 }
 window.addEventListener('pagehide', () => charts.clear());
-window.addEventListener('pageshow', event => { if (event.persisted) { if (worker) render(); else void restoreFromDisk(); } });
+window.addEventListener('pageshow', event => { if (event.persisted) { if (worker || memoryOnly) render(); else void restoreFromDisk(); } });
 void restoreFromDisk();

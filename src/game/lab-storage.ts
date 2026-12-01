@@ -19,7 +19,7 @@ export interface LabBatch {
 }
 export interface SavedLab { batch: LabBatch; records: MatchRecord[] }
 export type LabCommand = ({ type: 'start'; config: BatchConfig; expected?: string } | { type: 'resume'; expected: string }) & { workers?: number };
-export type LabMessage = Exclude<BatchMessage, { type: 'done' }> | { type: 'ready'; saved: SavedLab; workers: number } | { type: 'done'; state: LabBatch['state']; timing: LabTiming };
+export type LabMessage = Exclude<BatchMessage, { type: 'done' }> | { type: 'ready'; saved: SavedLab; workers: number; memoryOnly: boolean } | { type: 'done'; state: LabBatch['state']; timing: LabTiming };
 
 export async function withLabDatabase<T>(use: (db: IDBDatabase) => Promise<T>): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {

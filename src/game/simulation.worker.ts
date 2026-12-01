@@ -29,8 +29,8 @@ async function run(command: LabCommand) {
     const limit = Math.max(1, navigator.hardwareConcurrency || 1);
     const requested = command.workers ?? Math.max(1, Math.floor(limit / 2));
     if (!Number.isSafeInteger(requested) || requested < 1 || requested > limit) throw new Error(`Elige entre 1 y ${limit} procesos simultáneos.`);
-    const final = await exclusiveLab(() => withLabDatabase(async db => {
-      const stored = await readLab(db);
+    const fresh = command.type === 'start' && command.expected === undefined;
+    const execute = async (db?: IDBDatabase, stored?: SavedLab) => {
       if (stored?.batch.id !== command.expected) throw new Error('La tanda guardada cambió en otra pestaña.');
       if (stored && !supportsLabRevision(stored.batch.revision)) throw new Error('El motor cambió. Limpia los resultados guardados para iniciar otra tanda.');
       const config = command.type === 'start' ? command.config : stored!.batch.config;
@@ -39,7 +39,7 @@ async function run(command: LabCommand) {
       let saved: SavedLab;
       if (command.type === 'start') {
         saved = { batch: { id: crypto.randomUUID(), config, total: jobs.length, revision: labRevision, state: 'pending', timing: { elapsedMs: 0, firstIndex: 0 } }, records: [] };
-        await writeLab(db, { replace: true, batch: saved.batch });
+        if (db) await writeLab(db, { replace: true, batch: saved.batch });
       } else {
         saved = stored!;
         const { batch, records } = saved;
@@ -58,7 +58,7 @@ async function run(command: LabCommand) {
       const pending: Promise<MatchRecord | Error>[] = [];
       const start = (worker: Worker, index: number) => runMatch(worker, jobs[index], revision, snapshot => { if (index === next) send({ type: 'progress', snapshot }); });
       try {
-        send({ type: 'ready', saved, workers: count });
+        send({ type: 'ready', saved, workers: count, memoryOnly: !db });
         for (let slot = 0; slot < count && !cancelled; slot++) {
           const worker = new Worker(new URL('./lab-match.worker.ts', import.meta.url), { type: 'module' });
           workers.push(worker);
@@ -75,7 +75,7 @@ async function run(command: LabCommand) {
           if (record instanceof Error) throw record;
           const state = record.status === 'cancelled' ? 'cancelled' : next === jobs.length - 1 ? 'finished' : 'pending';
           const batch = checkpoint(state);
-          await writeLab(db, { record, batch });
+          if (db) await writeLab(db, { record, batch });
           send({ type: 'result', record });
           if (state !== 'pending') return batch;
           if (!cancelled && next + count < jobs.length) pending[slot] = start(worker, next + count);
@@ -85,9 +85,29 @@ async function run(command: LabCommand) {
         for (const worker of workers) worker.terminate();
       }
       const batch = checkpoint('cancelled');
-      await writeLab(db, { batch });
+      if (db) await writeLab(db, { batch });
       return batch;
-    }));
+    };
+    const open = async (locked: boolean) => {
+      let entered = false;
+      try {
+        return await withLabDatabase(async db => {
+          entered = true;
+          let stored: SavedLab | undefined;
+          try { stored = await readLab(db); }
+          catch (error) { if (!fresh) throw error; return execute(); }
+          if (!locked) {
+            if (!fresh || stored) throw new Error('Este navegador no admite el guardado seguro entre pestañas.');
+            return execute();
+          }
+          return execute(db, stored);
+        });
+      } catch (error) {
+        if (!entered && fresh) return execute();
+        throw error;
+      }
+    };
+    const final = navigator.locks ? await exclusiveLab(() => open(true)) : await open(false);
     send({ type: 'done', state: final.state, timing: final.timing! });
   } catch (error) {
     send({ type: 'error', error: error instanceof Error ? error.message : 'No se pudo ejecutar la simulación.' });
