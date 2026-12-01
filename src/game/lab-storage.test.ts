@@ -47,13 +47,17 @@ test('busy lock and stale expected checkpoint never fall back', async () => {
   }
 });
 
-test('without locks a readable checkpoint blocks fresh execution without writes', async () => {
+for (const [name, revision, expected, error] of [
+  ['compatible', labRevision, 'old', undefined],
+  ['incompatible', 4, 'old', 'El motor cambió'],
+  ['stale', labRevision, 'replaced', 'La tanda guardada cambió'],
+] as const) test(`without locks a ${name} checkpoint is never overwritten`, async () => {
   const messages: any[] = [];
   let finish!: () => void;
   const done = new Promise<void>(resolve => { finish = resolve; });
-  const saved = { id: 'old', revision: 4 };
+  const saved = { id: 'old', revision };
   let writes = 0;
-  const scope: any = { postMessage(message: any) { messages.push(message); if (message.type === 'error') finish(); } };
+  const scope: any = { postMessage(message: any) { messages.push(message); if (message.type === 'error' || message.type === 'done') finish(); } };
   Object.defineProperty(globalThis, 'self', { value: scope, configurable: true });
   Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 1 }, configurable: true });
   Object.defineProperty(globalThis, 'IDBKeyRange', { value: { upperBound: () => 0 }, configurable: true });
@@ -66,11 +70,25 @@ test('without locks a readable checkpoint blocks fresh execution without writes'
     queueMicrotask(() => request.onsuccess());
     return request;
   } } });
-  const workerModule = './simulation.worker.ts?no-locks';
-  await import(workerModule);
-  scope.onmessage({ data: { type: 'start', config: { gamesPerPair: 30, seed: 42, bots: ['easy', 'easy'] }, workers: 1 } });
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: class {
+    onmessage!: (event: unknown) => void;
+    postMessage({ job }: any) { queueMicrotask(() => this.onmessage({ data: { type: 'result', record: { ...job, status: 'failed' } } })); }
+    terminate() {}
+  } });
+  await import(`./simulation.worker.ts?no-locks=${name}`);
+  scope.onmessage({ data: { type: 'start', config: { gamesPerPair: 30, seed: 42, bots: ['easy', 'easy'] }, workers: 1, expected } });
   await done;
-  assert.deepEqual(messages, [{ type: 'error', error: 'Este navegador no admite el guardado seguro entre pestañas.' }]);
+  if (error) {
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].type, 'error');
+    assert.ok(messages[0].error.startsWith(error));
+  } else {
+    assert.equal(messages[0].type, 'ready');
+    assert.equal(messages[0].memoryOnly, true);
+    assert.equal(messages[0].saved.records.length, 0);
+    assert.equal(messages.filter(message => message.type === 'result').length, 30);
+    assert.equal(messages.at(-1).type, 'done');
+  }
   assert.equal(writes, 0);
-  assert.deepEqual(saved, { id: 'old', revision: 4 });
+  assert.deepEqual(saved, { id: 'old', revision });
 });

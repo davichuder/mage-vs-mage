@@ -97,8 +97,8 @@ async function run(command: LabCommand) {
           try { stored = await readLab(db); }
           catch (error) { if (!fresh) throw error; return execute(); }
           if (!locked) {
-            if (!fresh || stored) throw new Error('Este navegador no admite el guardado seguro entre pestañas.');
-            return execute();
+            if (command.type !== 'start') throw new Error('Este navegador no admite el guardado seguro entre pestañas.');
+            return execute(undefined, stored);
           }
           return execute(db, stored);
         });

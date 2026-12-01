@@ -39,6 +39,7 @@ for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.ad
 botB.value = 'medium';
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
 let batch: LabBatch | undefined, loading = true, memoryOnly = false;
+let storedBatchId: string | undefined;
 const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
 const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
 let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
@@ -180,7 +181,9 @@ function renderTiming() {
 function countTimed(record: MatchRecord) {
   if (batch?.timing && record.index >= batch.timing.firstIndex && record.status === 'completed' && record.snapshot) { timedGames++; timedTurns += record.snapshot.turns; }
 }
-function restore(saved?: SavedLab, running = false) {
+function restore(saved?: SavedLab, running = false, volatile = false) {
+  memoryOnly = volatile;
+  if (!volatile) storedBatchId = saved?.batch.id;
   batch = saved?.batch;
   session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
   timedGames = timedTurns = 0;
@@ -197,7 +200,7 @@ function restore(saved?: SavedLab, running = false) {
 }
 async function restoreFromDisk(problem?: string) {
   loading = true;
-  try { restore(await withLabDatabase(readLab)); memoryOnly = false; session.problem = problem; }
+  try { restore(await withLabDatabase(readLab)); session.problem = problem; }
   catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo consultar el avance guardado.'; }
   finally { loading = false; render(); }
 }
@@ -224,7 +227,7 @@ function run(command: LabCommand) {
       if (worker !== instance) return;
       if (data.type === 'error') { stop(data.error); return; }
       if (data.type === 'ready') {
-        restore(data.saved, true); memoryOnly = data.memoryOnly; segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
+        restore(data.saved, true, data.memoryOnly); segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
         timingTimer = setInterval(renderTiming, 1000); armTimeout(instance); render(); return;
       }
       if (data.type === 'result') countTimed(data.record);
@@ -243,8 +246,8 @@ form.addEventListener('submit', event => {
   const data = new FormData(form);
   const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as 30 | 96 | 384, seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
   try { planBatch(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
-  if (batch && !memoryOnly && !confirm('¿Reemplazar la última tanda guardada?')) return;
-  run({ type: 'start', config, expected: memoryOnly ? undefined : batch?.id });
+  if (storedBatchId && !confirm('¿Iniciar otra tanda? Si el navegador permite guardar, se reemplazará la última tanda guardada.')) return;
+  run({ type: 'start', config, expected: storedBatchId });
 });
 resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
 clear.addEventListener('click', async () => {
