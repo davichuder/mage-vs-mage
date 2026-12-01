@@ -1,6 +1,6 @@
 # Compare bots in the laboratory
 
-Open `/lab.html`, choose all matchups or two policies, a batch size and a seed, then start. Cancel keeps processed outcomes and the latest available snapshot of the interrupted match. Results exist only until the page is reloaded.
+Open `/lab.html`, choose all matchups or two policies, a batch size and a seed, then start. The latest batch is saved in this browser. An interrupted current-engine batch can be continued manually; cancellation keeps the committed partial results and cannot be resumed. Clearing or replacing a batch requires confirmation.
 
 With 30 attempts per starting configuration, all 16 configurations total 480 attempts. A selected distinct pair runs 60; a mirror runs 30. The corresponding all-pair totals for 96 and 384 are 1,536 and 6,144. Failures consume attempts; they are not retried.
 
@@ -12,4 +12,6 @@ Focused verification: `node --test --test-reporter=dot src/game/lab-data.test.ts
 
 General card usage combines completed players and shows up to ten observed cards per kind. The browser probe `tests/lab-charts.probe.mjs` checks that chart hosts and expanded distributions survive streaming updates.
 
-The worker runs one match at a time and posts each result before starting the next. Cancellation waits for the worker's final acknowledgement, preserving results already queued and the interrupted match's latest available snapshot. A worker error or inactivity timeout stops the run without discarding earlier received results. Start with 30 games: more expensive policies can take substantial time.
+Automatic parallelism uses half the reported logical processors (at least one); the selector permits one through the reported count. Workers execute matches in parallel but save and publish results in planned index order, with a bounded uncommitted window. Cancellation keeps the committed prefix, not later buffered results. A worker error or inactivity timeout leaves the last checkpoint available. Timing excludes time between active segments; ETA uses attempts in the current segment and rates count completed games only. Start with 30 games: more expensive policies can take substantial time.
+
+Saved results from a different engine revision remain visible, but cannot be resumed or replaced by a new run. Confirm **Limpiar resultados** before starting another batch. IndexedDB stores only the latest batch and a cross-tab lock protects writes. The simulation revision is independent of the database schema version and must be bumped before changing simulation rules, roster, planner or bot policy.

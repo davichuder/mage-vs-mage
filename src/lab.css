@@ -21,8 +21,12 @@
 .lab > p, .lab details p { color: #b9c4c5; line-height: 1.7; max-width: 80ch; }
 .lab section, .lab details { border-top: 1px solid var(--color-base-300); margin-top: 32px; padding-top: 24px; }
 .setup, .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin-top: 26px; }
+.setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.setup .actions { grid-column: 1 / -1; }
+.setup .input, .setup .select { width: 100%; }
+@media (max-width: 600px) { .setup { grid-template-columns: 1fr; } }
 .setup label, .filters label { display: grid; gap: 6px; font-size: 13px; }
-.setup .input, .setup .select, .filters .select { width: 180px; max-width: 100%; }
+.filters .select { width: 180px; max-width: 100%; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lab .progress { width: 100%; height: 10px; }
 .lab #status, .lab #counts, .lab #current { margin-top: 10px; }

@@ -2,17 +2,26 @@ import './lab.css';
 import { BOT_DIFFICULTIES } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
 import { planBatch, summarizeBot } from './game/simulation.ts';
-import type { BatchConfig } from './game/simulation.ts';
+import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
 import { starterResults, observations, orientPair, pooledObservations, pooledGames, renderTopCards } from './game/lab-data.ts';
 import { createCharts } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
-import { beginSession, interrupt, receive, requestCancel } from './game/batch-session.ts';
-import type { BatchMessage, Session } from './game/batch-session.ts';
+import { beginSession, receive, requestCancel } from './game/batch-session.ts';
+import type { Session } from './game/batch-session.ts';
+import { exclusiveLab, readLab, supportsLabRevision, withLabDatabase, writeLab } from './game/lab-storage.ts';
+import type { LabBatch, LabCommand, LabMessage, SavedLab } from './game/lab-storage.ts';
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const form = el<HTMLFormElement>('#setup');
 const cancel = el<HTMLButtonElement>('#cancel');
+const start = el<HTMLButtonElement>('#setup button[type="submit"]'), resume = el<HTMLButtonElement>('#resume'), clear = el<HTMLButtonElement>('#clear-results');
+const workers = form.elements.namedItem('workers') as HTMLSelectElement;
+const availableThreads = Math.max(1, navigator.hardwareConcurrency || 1);
+const automaticWorkers = Math.max(1, Math.floor(availableThreads / 2));
+workers.options[0].text = `Automático (${automaticWorkers})`;
+for (let count = 1; count <= availableThreads; count++) workers.add(new Option(String(count), String(count)));
+el('#worker-plan').textContent = `Hilos disponibles según el navegador: ${availableThreads}.`;
 const side = el<HTMLSelectElement>('#side'), starts = el<HTMLSelectElement>('#starts');
 const viewFilter = el<HTMLElement>('#view-filter'), positionFilter = el<HTMLElement>('#position-filter');
 const status = el<HTMLElement>('#status'), counts = el<HTMLElement>('#counts'), current = el<HTMLElement>('#current');
@@ -29,9 +38,14 @@ syncBotSelectors();
 for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.add(new Option(bot.label, bot.id));
 botB.value = 'medium';
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
+let batch: LabBatch | undefined, loading = true;
 const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
 const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
 let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+let timingTimer: ReturnType<typeof setInterval> | undefined, segmentStarted: number | undefined;
+let segmentFirstIndex = 0, timedGames = 0, timedTurns = 0;
+const elapsedLabel = el('#elapsed-label'), elapsedValue = el('#elapsed'), etaValue = el('#eta');
+const gamesRate = el('#games-rate'), turnsRate = el('#turns-rate'), timingNote = el('#timing-note');
 const label = (id: BotDifficulty) => BOT_DIFFICULTIES.find(bot => bot.id === id)?.label ?? id;
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const number = (value: number | null) => value === null ? '—' : value.toLocaleString('es', { maximumFractionDigits: 2 });
@@ -124,50 +138,125 @@ function render() {
   const count = (kind: string) => records.filter(record => record.status === kind).length;
   progress.max = session.total || 1; progress.value = records.length;
   counts.textContent = `Configuradas: ${session.total} · Procesadas: ${records.length} · Completadas: ${count('completed')} · Fallidas: ${count('failed')} · Limitadas: ${count('limited')} · Canceladas: ${count('cancelled')}`;
-  status.textContent = session.problem ? `Simulación detenida: ${session.problem}` : session.cancelling ? 'Cancelando simulación; conservando resultados procesados.' : session.running ? 'Simulación en curso.' : session.total ? 'Simulación detenida o finalizada.' : 'Configura una simulación para comenzar.';
+  const incompatible = !!batch && !supportsLabRevision(batch.revision);
+  status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida: ${session.problem}` : session.cancelling ? 'Cancelando simulación; conservando resultados procesados.' : session.running ? 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
   current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed}${session.snapshot ? ` · turno ${session.snapshot.turns}, acciones ${session.snapshot.actions}` : ''}` : '';
   cancel.disabled = !session.running || !!session.cancelling;
-  (form.querySelector('button[type="submit"]') as HTMLButtonElement).disabled = session.running;
+  start.disabled = loading || !!worker || incompatible;
+  workers.disabled = loading || !!worker || incompatible;
+  clear.disabled = loading || !!worker || !batch;
+  resume.hidden = session.running || batch?.state !== 'pending' || incompatible;
+  resume.disabled = loading || !!worker || incompatible;
   failures.innerHTML = records.filter(r => r.status !== 'completed').map(r => `<li>Partida ${r.index + 1}: ${escape(label(r.bots[0]))} (sur) vs ${escape(label(r.bots[1]))} (norte), semilla ${r.seed} · ${r.status === 'failed' ? 'Fallida' : r.status === 'limited' ? 'Limitada' : 'Cancelada'}${r.error ? `: ${escape(r.error)}` : ''}${r.snapshot ? ` · turno ${r.snapshot.turns}, acciones ${r.snapshot.actions}, vida ${r.snapshot.players.map(p => p.health).join(' / ')}, cordura ${r.snapshot.players.map(p => p.sanity).join(' / ')}` : ' · sin estado disponible'}</li>`).join('');
   failures.innerHTML = failures.innerHTML ? `<ul>${failures.innerHTML}</ul>` : '<p>No hay partidas incompletas.</p>';
-  dashboard();
+  renderTiming();
+  try { dashboard(); }
+  catch (error) {
+    if (!incompatible) throw error;
+    matrix.textContent = ''; exact.textContent = '';
+    results.textContent = `Resultados guardados: ${records.map(record => `${record.index + 1}: ${record.bots.join(' / ')}, semilla ${record.seed}, ${record.status}`).join('; ')}`;
+  }
+}
+function duration(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  if (!seconds) return ms ? '< 1 s' : '0 s';
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  return [hours ? `${hours} h` : '', hours || minutes ? `${minutes} min` : '', `${seconds % 60} s`].filter(Boolean).join(' ');
+}
+function renderTiming() {
+  const timing = batch?.timing;
+  const runningMs = segmentStarted === undefined ? 0 : performance.now() - segmentStarted;
+  const elapsed = timing ? timing.elapsedMs + runningMs : null;
+  const measured = elapsed !== null && elapsed > 0 && timedGames > 0;
+  const attempts = session.records.length - segmentFirstIndex, remaining = session.total - session.records.length;
+  elapsedLabel.textContent = batch?.state === 'finished' && !timing?.firstIndex ? 'Duración total' : 'Tiempo transcurrido';
+  elapsedValue.textContent = elapsed === null ? '—' : duration(elapsed);
+  etaValue.textContent = session.running && !session.cancelling && remaining > 0 ? attempts > 0 && runningMs > 0 ? `≈ ${duration(runningMs * remaining / attempts)}` : 'Calculando…' : '—';
+  gamesRate.textContent = measured ? number(timedGames * 60000 / elapsed) : '—';
+  turnsRate.textContent = measured ? number(timedTurns * 60000 / elapsed) : '—';
+  timingNote.textContent = timing?.firstIndex ? `Medición desde la partida ${timing.firstIndex + 1}.` : 'Esta tanda se guardó sin datos de tiempo.';
+  timingNote.hidden = !batch || (timing !== undefined && timing.firstIndex === 0);
+}
+function countTimed(record: MatchRecord) {
+  if (batch?.timing && record.index >= batch.timing.firstIndex && record.status === 'completed' && record.snapshot) { timedGames++; timedTurns += record.snapshot.turns; }
+}
+function restore(saved?: SavedLab, running = false) {
+  batch = saved?.batch;
+  session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
+  timedGames = timedTurns = 0;
+  for (const record of session.records) countTimed(record);
+  if (batch) {
+    (form.elements.namedItem('seed') as HTMLInputElement).value = String(batch.config.seed);
+    const size = form.elements.namedItem('size') as HTMLSelectElement;
+    if ([...size.options].some(option => Number(option.value) === batch!.config.gamesPerPair)) size.value = String(batch.config.gamesPerPair);
+    if (batch.config.bots && batch.config.bots.every(bot => BOT_DIFFICULTIES.some(item => item.id === bot))) {
+      mode.value = 'pair'; [botA.value, botB.value] = batch.config.bots; selectPair(...batch.config.bots);
+    } else { mode.value = 'all'; pairSelect.value = 'general'; }
+    syncBotSelectors();
+  }
+}
+async function restoreFromDisk(problem?: string) {
+  loading = true;
+  try { restore(await withLabDatabase(readLab)); session.problem = problem; }
+  catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo consultar el avance guardado.'; }
+  finally { loading = false; render(); }
+}
+function closeWorker() {
+  if (timer) clearTimeout(timer);
+  if (timingTimer) clearInterval(timingTimer);
+  timingTimer = segmentStarted = undefined;
+  worker?.terminate(); worker = undefined;
 }
 function stop(reason: string) {
-  if (timer) clearTimeout(timer);
-  worker?.terminate(); worker = undefined;
-  session = interrupt(session, reason); render();
+  closeWorker(); session = { ...session, running: false, cancelling: false, current: undefined, snapshot: undefined };
+  void restoreFromDisk(reason);
 }
 function armTimeout(instance: Worker) {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => { if (worker === instance) stop('El proceso dejó de responder.'); }, 120000);
 }
-form.addEventListener('submit', event => {
-  event.preventDefault();
-  const data = new FormData(form);
-  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as 30 | 96 | 384, seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+function run(command: LabCommand) {
+  if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
   try {
-    const jobs = planBatch(config);
-    if (config.bots) selectPair(config.bots[0], config.bots[1]);
-    session = beginSession(session.generation + 1, jobs.length);
-    const generation = session.generation;
     const instance = new Worker(new URL('./game/simulation.worker.ts', import.meta.url), { type: 'module' });
-    worker = instance;
-    instance.onmessage = (event: MessageEvent<BatchMessage>) => {
-      if (worker !== instance || session.generation !== generation) return;
-      session = receive(session, generation, event.data);
-      if (event.data.type === 'done' || event.data.type === 'error') { if (timer) clearTimeout(timer); instance.terminate(); worker = undefined; }
-      else armTimeout(instance);
-      if (event.data.type === 'progress') {
-        current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed} · turno ${event.data.snapshot.turns}, acciones ${event.data.snapshot.actions}` : '';
-      } else scheduleRender(event.data.type === 'done' || event.data.type === 'error');
+    worker = instance; session.problem = undefined;
+    instance.onmessage = ({ data }: MessageEvent<LabMessage>) => {
+      if (worker !== instance) return;
+      if (data.type === 'error') { stop(data.error); return; }
+      if (data.type === 'ready') {
+        restore(data.saved, true); segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
+        timingTimer = setInterval(renderTiming, 1000); armTimeout(instance); render(); return;
+      }
+      if (data.type === 'result') countTimed(data.record);
+      session = receive(session, session.generation, data);
+      if (data.type === 'done') { batch = { ...batch!, state: data.state, timing: data.timing }; closeWorker(); scheduleRender(true); }
+      else { armTimeout(instance); if (data.type === 'progress') current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed} · turno ${data.snapshot.turns}, acciones ${data.snapshot.actions}` : ''; else scheduleRender(false); }
     };
     instance.onerror = event => { if (worker === instance) stop(`Error del proceso: ${event.message}`); };
     instance.onmessageerror = () => { if (worker === instance) stop('No se pudo leer la respuesta del proceso.'); };
-    armTimeout(instance); instance.postMessage({ type: 'start', config }); render();
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.';
-    if (session.running) stop(reason); else { session = { ...session, problem: reason }; render(); }
-  }
+    armTimeout(instance); instance.postMessage({ ...command, workers: Number(workers.value || automaticWorkers) } satisfies LabCommand); render();
+  } catch (error) { stop(error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'); }
+}
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
+  const data = new FormData(form);
+  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as 30 | 96 | 384, seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+  try { planBatch(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
+  if (batch && !confirm('¿Reemplazar la última tanda guardada?')) return;
+  run({ type: 'start', config, expected: batch?.id });
+});
+resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
+clear.addEventListener('click', async () => {
+  if (loading || worker || !batch || !confirm('¿Borrar la última tanda guardada? Esta acción no se puede deshacer.')) return;
+  const expected = batch.id; loading = true; render();
+  try {
+    await exclusiveLab(() => withLabDatabase(async db => {
+      if ((await readLab(db))?.batch.id !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
+      await writeLab(db, { replace: true });
+    }));
+    restore(); loading = false; render();
+  } catch (error) { await restoreFromDisk(error instanceof Error ? error.message : 'No se pudieron borrar los resultados.'); }
 });
 cancel.addEventListener('click', () => {
   if (!worker || session.cancelling) return;
@@ -178,9 +267,11 @@ cancel.addEventListener('click', () => {
 for (const select of [side, starts, pairSelect]) select.addEventListener('change', render);
 results.addEventListener('toggle', () => dashboard(), true);
 matrix.addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pair]'); if (button) { selectPair(button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty); render(); } });
-render();
 let pendingRender: ReturnType<typeof setTimeout> | undefined;
 function scheduleRender(immediate: boolean) {
   if (immediate) { if (pendingRender) clearTimeout(pendingRender); pendingRender = undefined; render(); }
   else if (!pendingRender) pendingRender = setTimeout(() => { pendingRender = undefined; render(); }, 250);
 }
+window.addEventListener('pagehide', () => charts.clear());
+window.addEventListener('pageshow', event => { if (event.persisted) { if (worker) render(); else void restoreFromDisk(); } });
+void restoreFromDisk();
