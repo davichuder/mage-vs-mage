@@ -29,6 +29,8 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
   if (card.spellEffect === 'draw') return Math.min(2, player.deckCount) * 2 - 1;
   if (card.spellEffect === 'draw-grave') return Math.min(2, player.grave.length) * 2 - 1;
   if (card.spellEffect === 'steal') return view.players[other(view.owner)].handCount ? 2 : -1;
+  if (card.opponentLoss) return card.opponentLoss.reduce((sum, [stat, amount]) => sum + Math.min(amount, view.players[other(view.owner)][stat]), 0);
+  if (card.spellEffect === 'damage-unit') return view.units.some(unit => unit.owner !== view.owner) ? 2 : -1;
   if (card.weaken || card.spellEffect === 'fracture' || card.spellEffect === 'ward' || card.spellEffect === 'mirror' || card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res') return 2;
   if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;

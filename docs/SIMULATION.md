@@ -39,6 +39,8 @@ S20, S21, S38 and S39 temporarily weaken an enemy through the end of its next ow
 
 S19 reduces an enemy's effective maximum RES by up to two, to a minimum of one, then settles lethal damage. S37 adds two current and maximum RES to an ally. S27 marks an ally to borrow its target creature's printed base ATK on its next ordinary creature attack; a dodge still consumes the mark, while Mage and opportunity attacks do not. These spells are opt-in.
 
+S34/S35 reduce the opposing Mage's health/sanity by two; S40/S41 reduce opposing matter/focus by two, and S42 reduces each resource by one. Losses floor independently at zero and require at least one affected value above zero. S36 deals two direct damage to an enemy creature using ordinary creature death and rescue rules, without attack-specific defenses or rewards. These spells are opt-in.
+
 E13, E23 and E30 are also available in explicit recipes. Needle bypasses evasion but not reductions; Veil dodges the first ordinary hit after equip. Hiisi attempts up to four dodges each player's turn, including opportunity hits, succeeding only when its die strictly beats the attack die.
 
 E15 (Teletransportador) rolls once per eligible terrestrial bearer when its player enters Maneuver. Rolls 1–3 leave normal movement unchanged; 4–6 grant Astral movement without an opportunity attack. The public result is used automatically, with no mode choice.

@@ -293,6 +293,10 @@ function playActions(game: Game): Action[] {
               unit.owner === owner && unit[status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'] !== undefined);
             actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
           }
+        } else if (card.opponentLoss && !card.opponentLoss.some(([stat]) => game.players[other(owner)][stat] > 0)) {
+          continue;
+        } else if (card.spellEffect === 'damage-unit') {
+          actions.push(...game.units.filter(unit => unit.owner !== owner).map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.weaken) {
           const stat = card.weaken;
           const targets = game.units.filter(unit => unit.owner !== owner && unit.weakenUntil?.[stat] === undefined &&
@@ -585,6 +589,11 @@ function play(game: Game, action: Action, rng: Rng): void {
     equip(unit, instance);
   }
   else {
+    if (card.opponentLoss) for (const [stat, amount] of card.opponentLoss) {
+      const enemy = game.players[other(game.active)];
+      enemy[stat] = Math.max(0, enemy[stat] - amount);
+    }
+    if (card.spellEffect === 'damage-unit') damageUnit(game, unitById(game, action.target)!, 2);
     if (card.weaken) {
       const target = unitById(game, action.target)!;
       (target.weakenUntil ??= {})[card.weaken] = game.players[target.owner].turns + 1;
