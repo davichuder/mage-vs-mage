@@ -1,10 +1,11 @@
 import { MYTHIC_CREATURES } from './mythic-creatures.ts';
 import { EQUIPMENT } from './equipment.ts';
+import { TRIO_SPELLS } from './spell-trios.ts';
 
 export type Family = 'body' | 'mind' | 'hybrid';
 export type AttackType = 'physical' | 'mental';
 export type LegacyCardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
-export type CardId = LegacyCardId | `N${number}` | `E${number}`;
+export type CardId = LegacyCardId | `N${number}` | `E${number}` | `S${number}`;
 
 export interface CardDefinition {
   id: CardId;
@@ -19,6 +20,7 @@ export interface CardDefinition {
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
   attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
+  statusSpell?: { apply: 'push' | 'bleed' | 'vertigo' } | { remove: 'bleed' | 'vertigo' | 'delirium' };
   text: string;
 }
 
@@ -38,7 +40,8 @@ export const CARDS: Record<CardId, CardDefinition> = {
 
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
-  ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E06', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
+  ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
+  ...Object.fromEntries((['S07', 'S08', 'S09', 'S10', 'S11', 'S12'] as const).map(id => [id, TRIO_SPELLS[id]])),
   ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 

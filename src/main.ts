@@ -491,10 +491,12 @@ function perform(action: Action): void {
   phaseNotice = false;
   try {
     const previousRolls = game.rolls?.length ?? 0;
+    const previousLog = game.log.length;
     game = commitTransition(game, action, stats!);
     if (spectator) spectatorStep = false;
     if (game.phase !== 'discard') cleanupNoticeComplete = false;
-    effectNotice = action.type === 'effect' && action.effect ? `Efecto aplicado: ${effectNames[action.effect]}. ${effectHelp[action.effect]}` : '';
+    const prevented = game.log.slice(previousLog).some(entry => entry.effectPrevented);
+    effectNotice = action.type === 'effect' && action.effect ? prevented ? 'Manta de Nemea previene el estado.' : `Efecto aplicado: ${effectNames[action.effect]}. ${effectHelp[action.effect]}` : '';
     if (!spectator && game.pending?.kind === 'opportunity') {
       const forced = automaticAction(game);
       if (forced) game = commitTransition(game, forced, stats!);

@@ -78,6 +78,7 @@ export function mediumObservation(game: Game): MediumObservation {
       ...(unit.astralReady === undefined ? {} : { astralReady: unit.astralReady }),
       ...(unit.evadeUsed === undefined ? {} : { evadeUsed: unit.evadeUsed }),
       ...(unit.evadeAttempts === undefined ? {} : { evadeAttempts: unit.evadeAttempts }),
+      ...(unit.statusShieldUsed === undefined ? {} : { statusShieldUsed: unit.statusShieldUsed }),
       ...publicMovementTimers(unit.printed),
     })),
     pending: pending ? pending.kind === 'recover'

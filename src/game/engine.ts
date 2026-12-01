@@ -39,6 +39,7 @@ export interface Unit {
   astralReady?: boolean;
   evadeUsed?: boolean;
   evadeAttempts?: number;
+  statusShieldUsed?: boolean;
   printed?: Partial<Record<Effect | 'doomed', number>>;
 }
 
@@ -57,7 +58,7 @@ export interface Game {
   active: Owner;
   turn: number;
   phase: Phase;
-  log: { text: string; die?: number }[];
+  log: { text: string; die?: number; effectPrevented?: boolean }[];
   pending?: Pending;
   reincarnations: { owner: Owner; card: CardInstance }[];
   recoveries?: { owner: Owner; cards: CardInstance[] }[];
@@ -215,6 +216,13 @@ export function maneuverTeleporters(game: Game): Unit[] {
 const selfEffects: Effect[] = ['overstimulate', 'bloodlust', 'purifying-flame', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'];
 const hitProtections = ['guard', 'scapegoat', 'knights-promise', 'spotlight'] as const;
 
+function canApplyStatus(game: Game, target: Unit, effect: 'push' | 'bleed' | 'vertigo'): boolean {
+  if (effect === 'bleed') return !hasEquipment(target, 'E25');
+  if (effect === 'vertigo') return !hasEquipment(target, 'E24');
+  const back = target.cell + (target.owner === 0 ? -6 : 6);
+  return !hasEquipment(target, 'E08') && back >= 0 && back < 24 && !game.units.some(unit => unit.cell === back);
+}
+
 function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>): Effect[] {
   const target = unitById(game, pending.target);
   if (pending.printedEffect === 'anchor') return target && target.owner !== pending.owner ? ['anchor'] : [];
@@ -231,12 +239,9 @@ function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>
   const eligible = (choices: Effect[]) => pending.printedEffect ? choices.filter(effect => effect === pending.printedEffect) : choices;
   if (pending.attackType === 'physical') {
     if (!target) return [];
-    const back = target.cell + (target.owner === 0 ? -6 : 6);
-    const effects: Effect[] = hasEquipment(target, 'E25') ? ['rend'] : ['bleed', 'rend'];
-    if (!hasEquipment(target, 'E08') && back >= 0 && back < 24 && !game.units.some(unit => unit.cell === back)) effects.unshift('push');
-    return eligible(effects);
+    return eligible((['push', 'bleed', 'rend'] as const).filter(effect => effect === 'rend' || canApplyStatus(game, target, effect)));
   }
-  if (target) return eligible(hasEquipment(target, 'E24') ? [] : ['vertigo']);
+  if (target) return eligible(canApplyStatus(game, target, 'vertigo') ? ['vertigo'] : []);
   const victim = game.players[other(pending.owner)];
   return eligible(victim.hand.length ? ['amnesia', 'delirium'] : ['delirium']);
 }
@@ -255,7 +260,16 @@ function playActions(game: Game): Action[] {
       actions.push(...game.units.filter(unit => unit.owner === owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
     } else {
       for (const source of freeCells(game, rear(owner))) {
-        if (card.id === 'H03') {
+        if (card.statusSpell) {
+          const status = card.statusSpell;
+          if ('remove' in status && status.remove === 'delirium') {
+            if (player.delirium > 0) actions.push({ type: 'play', card: instance.uid, source });
+          } else {
+            const targets = game.units.filter(unit => 'apply' in status ? unit.owner !== owner && canApplyStatus(game, unit, status.apply) :
+              unit.owner === owner && unit[status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'] !== undefined);
+            actions.push(...targets.map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+          }
+        } else if (card.id === 'H03') {
           actions.push(...game.units.filter(unit => unit.owner !== owner && [1, 2].includes(row(unit.cell))).map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
         } else if (card.id === 'M04') {
           actions.push(...player.grave.filter(c => CARDS[c.id].family === 'mind' && CARDS[c.id].kind === 'creature').map(c => ({ type: 'play' as const, card: instance.uid, source, target: c.uid })));
@@ -515,8 +529,15 @@ function play(game: Game, action: Action, rng: Rng): void {
     else unit.equipment = instance;
     if (instance.id === 'E23') delete unit.evadeUsed;
     if (instance.id === 'E30') delete unit.evadeAttempts;
+    if (instance.id === 'E07') delete unit.statusShieldUsed;
   }
   else {
+    if (card.statusSpell) {
+      const status = card.statusSpell;
+      if ('apply' in status) applyUnitEffect(game, unitById(game, action.target)!, status.apply);
+      else if (status.remove === 'delirium') player.delirium = 0;
+      else delete unitById(game, action.target)![status.remove === 'bleed' ? 'bleedOn' : 'stunUntil'];
+    }
     if (card.id === 'C04') player.health = Math.min(20, player.health + 3);
     if (card.id === 'M03') player.sanity = Math.min(20, player.sanity + 3);
     if (card.id === 'M04') {
@@ -657,22 +678,31 @@ function attack(game: Game, action: Action, rng: Rng): void {
   }
 }
 
+function applyUnitEffect(game: Game, target: Unit, effect: Effect): void {
+  if (hasEquipment(target, 'E07') && !target.statusShieldUsed) {
+    target.statusShieldUsed = true;
+    game.log.push({ text: 'Manta de Nemea previene el estado.', effectPrevented: true });
+    return;
+  }
+  if (effect === 'anchor') (target.printed ??= {}).anchor = game.players[target.owner].turns + 1;
+  if (effect === 'push') target.cell += target.owner === 0 ? -6 : 6;
+  if (effect === 'bleed') target.bleedOn = game.players[target.owner].turns + 1;
+  if (effect === 'vertigo') target.stunUntil = game.players[target.owner].turns + 1;
+  if (effect === 'rend') { target.resPenalty++; damageUnit(game, target, 0); }
+  game.log.push({ text: `${effect === 'bleed' ? 'Hemorragia' : effectNames[effect]} aplicado.` });
+}
+
 function applyEffect(game: Game, effect: Effect, rng: Rng): void {
   const pending = game.pending as Extract<Pending, { kind: 'effect' }>;
   const target = unitById(game, pending.target);
   game.pending = undefined;
-  if (effect === 'anchor' && target) (target.printed ??= {}).anchor = game.players[target.owner].turns + 1;
   if (selfEffects.includes(effect)) {
     const attacker = unitById(game, pending.attacker)!;
     if (effect === 'purifying-flame') { attacker.damage += 2; (attacker.printed ??= {})[effect] = 3; }
     else (attacker.printed ??= {})[effect] = game.players[attacker.owner].turns + 1;
   }
-  if (target) {
-    if (effect === 'push') target.cell += target.owner === 0 ? -6 : 6;
-    if (effect === 'bleed') target.bleedOn = game.players[target.owner].turns + 1;
-    if (effect === 'vertigo') target.stunUntil = game.players[target.owner].turns + 1;
-    if (effect === 'rend') { target.resPenalty++; damageUnit(game, target, 0); }
-  } else {
+  if (target && !selfEffects.includes(effect)) { applyUnitEffect(game, target, effect); return; }
+  if (!target) {
     if (effect === 'amnesia') discardRandom(game, other(pending.owner), false, rng);
     if (effect === 'delirium') game.players[other(pending.owner)].delirium = 2;
   }
