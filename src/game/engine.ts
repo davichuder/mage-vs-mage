@@ -322,6 +322,10 @@ function playActions(game: Game): Action[] {
                 if (canEquip(ally, CARDS[incoming.id], outgoing.uid) && canEquip(foe, CARDS[outgoing.id], incoming.uid)) actions.push({ ...play, unit: ally.card.uid, item: outgoing.uid });
             }
           }
+        } else if (card.pact) {
+          for (const gift of player.hand) if (gift.uid !== instance.uid && CARDS[gift.id].kind === card.pact.gift) {
+            for (const choice of ['0', '1']) actions.push({ type: 'play', card: instance.uid, source, target: gift.uid, choice });
+          }
         } else if (card.recallKind) {
           actions.push(...player.grave.filter(c => CARDS[c.id].kind === card.recallKind).map(c => ({ type: 'play' as const, card: instance.uid, source, target: c.uid })));
         } else if ((card.spellEffect === 'draw' && !player.deck.length) || (card.spellEffect === 'draw-grave' && !player.grave.length) || (card.spellEffect === 'steal' && !game.players[other(owner)].hand.length)) {
@@ -650,6 +654,13 @@ function play(game: Game, action: Action, rng: Rng): void {
     if (card.spellEffect === 'steal') {
       const hand = game.players[other(game.active)].hand;
       player.hand.push(...hand.splice(randomIndex(hand.length, rng), 1));
+    }
+    if (card.pact) {
+      const gift = player.hand.findIndex(c => c.uid === action.target);
+      game.players[other(game.active)].hand.push(...player.hand.splice(gift, 1));
+      for (const [key, amount] of card.pact.rewards[action.choice === '1' ? 1 : 0]) {
+        player[key] = key === 'health' || key === 'sanity' ? Math.min(20, player[key] + amount) : player[key] + amount;
+      }
     }
     if (card.id === 'M04' || card.recallKind) {
       const recalled = player.grave.find(c => c.uid === action.target)!;

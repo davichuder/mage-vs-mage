@@ -253,6 +253,15 @@ function describeAction(action: Action): string {
   if (action.type === 'play') {
     if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
     if (action.choice) {
+      const hand = game!.players[game!.active].hand;
+      const played = hand.find(card => card.uid === action.card);
+      const pact = played && CARD_BY_ID[played.id].pact;
+      if (pact) {
+        const gift = hand.find(card => card.uid === action.target)!;
+        const labels = { health: 'Vida', sanity: 'Cordura', matter: 'Materia', focus: 'Foco' };
+        const reward = pact.rewards[action.choice === '1' ? 1 : 0].map(([key, amount]) => `+${amount} ${labels[key]}`).join(' y ');
+        return `Entregar ${CARD_BY_ID[gift.id].name} · ${reward}`;
+      }
       const target = unitById(game!, action.target);
       const ally = unitById(game!, action.unit);
       const item = [...game!.players[game!.active].grave, ...game!.units.flatMap(equippedItems)].find(card => card.uid === action.choice);
@@ -321,11 +330,11 @@ function commandPanel(): string {
     if (end && (state.phase !== 'discard' || cleanupNoticeComplete)) content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
   }
   const selected = player.hand.find(c => c.uid === selectedCard);
-  const choosingRecall = !!selected && (selected.id === 'M04' || !!CARD_BY_ID[selected.id].recallKind) && castSource !== undefined;
+  const choosingSpell = !!selected && (selected.id === 'M04' || !!CARD_BY_ID[selected.id].recallKind || !!CARD_BY_ID[selected.id].pact) && castSource !== undefined;
   const choosingType = attackTarget !== undefined;
   if (choosingType) content = `<h2>Tipo de ataque</h2><p>Elige cómo atacar al objetivo.</p>${actions.filter(action => action.type === 'attack' && action.unit === selectedUnit && action.target === attackTarget).map(action => actionButton(action, action.attackType === 'physical' ? 'Físico' : 'Mental')).join('')}`;
-  if (!shownRoll && !busy && ((state.pending && !(state.pending.kind === 'effect' && actions.length === 1)) || choosingRecall || choosingType || state.phase === 'finished')) {
-    foreground = content + (choosingRecall || choosingType ? '<button class="btn" data-cancel-selection>Cancelar selección</button>' : '');
+  if (!shownRoll && !busy && ((state.pending && !(state.pending.kind === 'effect' && actions.length === 1)) || choosingSpell || choosingType || state.phase === 'finished')) {
+    foreground = content + (choosingSpell || choosingType ? '<button class="btn" data-cancel-selection>Cancelar selección</button>' : '');
     content = '<p>Resuelve la elección en primer plano para continuar.</p>';
   }
   const roll = state.lastRoll;

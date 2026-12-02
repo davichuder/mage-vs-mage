@@ -33,6 +33,7 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
   if (card.spellEffect === 'damage-unit') return view.units.some(unit => unit.owner !== view.owner) ? 2 : -1;
   if (card.weaken || card.spellEffect === 'fracture' || card.spellEffect === 'ward' || card.spellEffect === 'mirror' || card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res') return 2;
   if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
+  if (card.pact) return view.hand.some(gift => gift.uid !== instance.uid && CARDS[gift.id].kind === card.pact!.gift) ? 1 : 0;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;
   return view.units.some(unit => unit.owner === view.owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)) ? 1.5 : -1;
 }
@@ -110,6 +111,12 @@ function utility(action: Action, view: MediumObservation): number {
     if (card.recallKind) {
       const recalled = player.grave.find(item => item.uid === action.target)!;
       return CARDS[recalled.id].recallKind ? 1 : cardValue(recalled, view) * 0.7 - 0.5;
+    }
+    if (card.pact) {
+      const gift = view.hand.find(c => c.uid === action.target)!;
+      const reward = card.pact.rewards[action.choice === '1' ? 1 : 0].reduce((sum, [key, amount]) =>
+        sum + (key === 'health' || key === 'sanity' ? Math.min(20 - player[key], amount) * (player[key] <= 5 ? 3 : 1.2) : amount * (player[key] < 4 ? 1.25 : 0.25)), 0);
+      return reward - 0.45 * Math.max(0, cardValue(gift, view));
     }
     if (card.kind === 'equipment') {
       const equipped = target!.equipment ? { ...target!, extraEquipment: [...(target!.extraEquipment ?? []), instance] } : { ...target!, equipment: instance };
