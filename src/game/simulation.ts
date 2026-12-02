@@ -7,8 +7,13 @@ import type { MatchSnapshot } from './statistics.ts';
 import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardId } from './cards.ts';
 
+export const LAB_PRESETS = [
+  { gamesPerPair: 30, margin: 17.9 }, { gamesPerPair: 97, margin: 10 },
+  { gamesPerPair: 385, margin: 5 }, { gamesPerPair: 9604, margin: 1 },
+] as const;
+
 export interface BatchConfig {
-  gamesPerPair: 30 | 96 | 384;
+  gamesPerPair: typeof LAB_PRESETS[number]['gamesPerPair'];
   seed: number;
   bots?: [BotDifficulty, BotDifficulty];
 }
@@ -26,10 +31,15 @@ export function seededRng(seed: number): Rng {
   return () => { value = (Math.imul(value, 1664525) + 1013904223) >>> 0; return value / 4294967296; };
 }
 
-export function planBatch(config: BatchConfig): MatchJob[] {
-  if (![30, 96, 384].includes(config.gamesPerPair)) throw new Error('Unsupported batch size');
+export function batchAttempts(config: BatchConfig): number {
+  if (!LAB_PRESETS.some(preset => preset.gamesPerPair === config.gamesPerPair)) throw new Error('Unsupported batch size');
   if (!Number.isInteger(config.seed) || config.seed < 0 || config.seed > 0xffffffff) throw new Error('Invalid seed');
   if (config.bots && (config.bots.length !== 2 || !config.bots.every(validBot))) throw new Error('Invalid bot pairing');
+  return config.gamesPerPair * (config.bots ? (config.bots[0] === config.bots[1] ? 1 : 2) : BOT_DIFFICULTIES.length ** 2);
+}
+
+export function planBatch(config: BatchConfig): MatchJob[] {
+  batchAttempts(config);
   const ids = BOT_DIFFICULTIES.map(bot => bot.id);
   const pairs: [BotDifficulty, BotDifficulty][] = config.bots ? [[...config.bots]]
     : ids.flatMap((a, index) => ids.slice(index).map(b => [a, b] as [BotDifficulty, BotDifficulty]));

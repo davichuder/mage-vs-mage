@@ -8,7 +8,8 @@ import { chooseVeryHardAction } from './bots/very-hard.ts';
 import type { BotObservation, MediumObservation } from './bots/types.ts';
 
 export const BOT_DIFFICULTIES = [
-  { id: 'easy', label: 'Fácil', description: 'Elige al azar entre las opciones legales, sin estrategia.' },
+  { id: 'easy', label: 'Muy fácil', description: 'Elige al azar entre las opciones legales, sin estrategia.' },
+  { id: 'easy-guided', label: 'Fácil', description: 'Combina decisiones al azar con jugadas guiadas, especialmente en combate.' },
   { id: 'medium', label: 'Medio', description: 'Favorece jugadas útiles con azar ponderado, usando su mano y la información pública.' },
   { id: 'hard', label: 'Difícil', description: 'Planifica jugadas cortas y respuestas públicas, con azar entre las mejores opciones y sin información oculta.' },
   { id: 'very-hard', label: 'Muy difícil', description: 'Planifica secuencias y respuestas públicas con límites de búsqueda, sin información oculta.' },
@@ -18,6 +19,8 @@ export type BotDifficulty = typeof BOT_DIFFICULTIES[number]['id'];
 // Only these trusted adapters receive Game; strategies receive detached whitelists.
 const decisionAdapters: Record<BotDifficulty, (game: Game, rng: Rng) => Action | undefined> = {
   easy: (game, rng) => chooseEasyAction(botObservation(game), rng),
+  'easy-guided': (game, rng) => rng() < (game.phase === 'combat' ? 0.72 : 0.32)
+    ? chooseMediumAction(mediumObservation(game), rng) : chooseEasyAction(botObservation(game), rng),
   medium: (game, rng) => chooseMediumAction(mediumObservation(game), rng),
   hard: (game, rng) => chooseHardAction(mediumObservation(game), rng),
   'very-hard': (game, rng) => chooseVeryHardAction(mediumObservation(game), rng),

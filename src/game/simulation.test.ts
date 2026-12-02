@@ -7,16 +7,16 @@ import { chooseBotAction } from './bots.ts';
 import { CARDS } from './cards.ts';
 import { createMatchStats, matchSnapshot } from './statistics.ts';
 
-test('30/96/384 attempts cover all ordered starters including mirrors with paired seeds', () => {
-  for (const gamesPerPair of [30, 96, 384] as const) {
+test('30/97/385 attempts cover all ordered starters including mirrors with paired seeds', () => {
+  for (const gamesPerPair of [30, 97, 385] as const) {
     const jobs = planBatch({ gamesPerPair, seed: 42 });
-    assert.equal(jobs.length, gamesPerPair * 16);
+    assert.equal(jobs.length, gamesPerPair * 25);
     const groups = new Map<string, typeof jobs>();
     for (const job of jobs) {
       const key = [...job.bots].sort().join(':');
       groups.set(key, [...(groups.get(key) ?? []), job]);
     }
-    assert.equal(groups.size, 10);
+    assert.equal(groups.size, 15);
     for (const group of groups.values()) {
       const mirror = group[0].bots[0] === group[0].bots[1];
       assert.equal(group.length, gamesPerPair * (mirror ? 1 : 2));

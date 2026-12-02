@@ -10,14 +10,14 @@ import { beginSession, receive, requestCancel } from './batch-session.ts';
 import { originalDeck } from '../../tests/original-deck.fixture.ts';
 
 test('independent S2: totals, reproducibility, swapped sides and rejection', () => {
-  for (const n of [30, 96, 384] as const) {
+  for (const n of [30, 97, 385] as const) {
     const config = { gamesPerPair: n, seed: 4294967295 };
     const jobs = planBatch(config);
-    assert.equal(jobs.length, n * 16);
+    assert.equal(jobs.length, n * 25);
     assert.deepEqual(jobs, planBatch(config));
-    for (let i = 0; i < jobs.length; i += 16) {
-      const round = jobs.slice(i, i + 16);
-      assert.equal(round.filter(job => job.bots[0] === job.bots[1]).length, 4);
+    for (let i = 0; i < jobs.length; i += 25) {
+      const round = jobs.slice(i, i + 25);
+      assert.equal(round.filter(job => job.bots[0] === job.bots[1]).length, 5);
       for (const job of round.filter(job => job.bots[0] !== job.bots[1])) {
         assert.ok(round.some(other => other.seed === job.seed && other.bots[0] === job.bots[1] && other.bots[1] === job.bots[0]));
       }

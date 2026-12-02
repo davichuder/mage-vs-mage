@@ -15,7 +15,7 @@ account or publish a site by themselves.
 4. Confirm that the game and downloadable v04 rulebook may be public, then
    deploy. No environment variables, backend, deployment token or custom domain
    are needed for this game.
-5. Open the resulting Netlify URL. Check both game modes, all four bot levels,
+5. Open the resulting Netlify URL. Check both game modes, all five bot levels,
    rulebook download and small-screen layout.
 
 ## Update the game

@@ -4,7 +4,7 @@ import { labRevision, supportsLabRevision } from './lab-storage.ts';
 
 test('only the current engine revision can be resumed', () => {
   assert.equal(supportsLabRevision(labRevision), true);
-  for (const revision of [1, 2, 3, 4, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
+  for (const revision of [1, 2, 3, 4, 5, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
 });
 
 test('fresh worker runs in memory when IndexedDB is unavailable', async () => {
@@ -45,6 +45,32 @@ test('busy lock and stale expected checkpoint never fall back', async () => {
     assert.equal(messages[0].type, 'error');
     if (busy) assert.equal(messages[0].error, 'Otra pestaña está usando el laboratorio.');
   }
+});
+
+for (const type of ['start', 'resume'] as const) test(`revision 5 ${type} preserves saved batch and records`, async () => {
+  const batch = { id: 'old', revision: 5, state: 'pending', config: { gamesPerPair: 30, seed: 42 }, total: 480 };
+  const records = [{ index: 0, seed: 42, bots: ['easy', 'easy'], status: 'failed' }];
+  const before = structuredClone({ batch, records });
+  let writes = 0;
+  let finish!: (message: any) => void;
+  const done = new Promise<any>(resolve => { finish = resolve; });
+  const scope: any = { postMessage(message: any) { if (message.type === 'error' || message.type === 'done') finish(message); } };
+  Object.defineProperty(globalThis, 'self', { value: scope, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 1, locks: { request: (_name: string, _options: unknown, callback: (lock: object) => unknown) => callback({}) } }, configurable: true });
+  Object.defineProperty(globalThis, 'IDBKeyRange', { value: { upperBound: () => 0 }, configurable: true });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: { open() {
+    const request: any = { result: { close() {}, transaction(_name: string, mode?: string) {
+      if (mode === 'readwrite') writes++;
+      const tx: any = { objectStore() { return { transaction: tx, get: () => ({ result: batch }), getAll() { queueMicrotask(() => tx.oncomplete()); return { result: records }; } }; } };
+      return tx;
+    } } };
+    queueMicrotask(() => request.onsuccess()); return request;
+  } } });
+  await import(`./simulation.worker.ts?v5=${type}`);
+  scope.onmessage({ data: type === 'start' ? { type, expected: 'old', config: batch.config, workers: 1 } : { type, expected: 'old', workers: 1 } });
+  assert.deepEqual(await done, { type: 'error', error: 'El motor cambió. Limpia los resultados guardados para iniciar otra tanda.' });
+  assert.equal(writes, 0);
+  assert.deepEqual({ batch, records }, before);
 });
 
 for (const [name, revision, expected, error] of [

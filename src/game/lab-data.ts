@@ -51,8 +51,11 @@ const fmt = (n: number) => Number(n.toFixed(2));
 
 /** Compact accessible SVGs. Histogram bins and boxplot axes are shared by both samples. */
 export function chartSVG(type: 'box' | 'histogram' | 'line', a: readonly number[], b: readonly number[], names: readonly string[], metric: string): string {
-  const all = [...a, ...b].filter(Number.isFinite);
-  let min = all.length ? Math.min(...all) : 0, max = all.length ? Math.max(...all) : 1;
+  let min = Infinity, max = -Infinity;
+  for (const values of [a, b]) for (const value of values) if (Number.isFinite(value)) {
+    min = Math.min(min, value); max = Math.max(max, value);
+  }
+  if (min === Infinity) { min = 0; max = 1; }
   if (min === max) { min -= 0.5; max += 0.5; }
   const x = (v: number) => fmt(55 + (v - min) / (max - min) * 500);
   let content = '';

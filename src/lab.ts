@@ -1,7 +1,7 @@
 import './lab.css';
 import { BOT_DIFFICULTIES } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
-import { planBatch, summarizeBot } from './game/simulation.ts';
+import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
 import { starterResults, observations, orientPair, pooledObservations, pooledGames, renderTopCards } from './game/lab-data.ts';
@@ -31,6 +31,8 @@ let comparisonKey = '';
 const matrix = el<HTMLElement>('#matrix'), exact = el<HTMLElement>('#exact');
 const pairSelect = el<HTMLSelectElement>('#pair');
 const botA = form.elements.namedItem('botA') as HTMLSelectElement, botB = form.elements.namedItem('botB') as HTMLSelectElement;
+const size = form.elements.namedItem('size') as HTMLSelectElement;
+for (const preset of LAB_PRESETS) size.add(new Option(`±${preset.margin} pp · ${preset.gamesPerPair} intentos`, String(preset.gamesPerPair)));
 const mode = form.elements.namedItem('mode') as HTMLSelectElement;
 const syncBotSelectors = () => { botA.disabled = botB.disabled = mode.value !== 'pair'; };
 mode.addEventListener('change', syncBotSelectors);
@@ -244,8 +246,8 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
   const data = new FormData(form);
-  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as 30 | 96 | 384, seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
-  try { planBatch(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
+  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as BatchConfig['gamesPerPair'], seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+  try { batchAttempts(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
   if (storedBatchId && !confirm('¿Iniciar otra tanda? Si el navegador permite guardar, se reemplazará la última tanda guardada.')) return;
   run({ type: 'start', config, expected: storedBatchId });
 });

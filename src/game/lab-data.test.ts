@@ -84,8 +84,8 @@ test('pair selection preserves orientation without duplicating matchups', () => 
   assert.deepEqual(pairs[index], ['medium', 'easy']);
   const mirror = orientPair(pairs, 'easy', 'easy');
   assert.deepEqual(pairs[mirror], ['easy', 'easy']);
-  assert.equal(pairs.length, 10);
-  assert.equal(new Set(pairs.map(pair => [...pair].sort().join(':'))).size, 10);
+  assert.equal(pairs.length, 15);
+  assert.equal(new Set(pairs.map(pair => [...pair].sort().join(':'))).size, 15);
 });
 
 test('matrix and filtered observations use both mirror owners and real denominators', () => {
