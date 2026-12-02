@@ -6,6 +6,8 @@ export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
 export type Rng = () => number;
 export type Effect = NonNullable<import('./cards.ts').CardDefinition['attackEffect']>;
+type ChainGear = 'E05' | 'E20' | 'E35';
+const CHAIN_GEAR: ChainGear[] = ['E05', 'E20', 'E35'];
 
 export interface Player {
   name: string;
@@ -53,6 +55,7 @@ export type Pending =
   | { kind: 'opportunity'; owner: Owner; target: string; cell: number }
   | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: Effect; attacker?: string }
   | { kind: 'recover'; owner: Owner; cards: CardInstance[] }
+  | { kind: 'chain'; owner: Owner; target: string }
   | { kind: 'reincarnate'; owner: Owner; card: CardInstance };
 
 export interface Roll { label: string; values: number[]; owners?: Owner[] }
@@ -68,13 +71,14 @@ export interface Game {
   pending?: Pending;
   reincarnations: { owner: Owner; card: CardInstance }[];
   recoveries?: { owner: Owner; cards: CardInstance[] }[];
+  chain?: { unit: string; target: string; firstRoll: number; repeats: number; visited: string[]; gear?: ChainGear; nextRoll?: number };
   winner?: Owner;
   lastRoll?: Roll;
   rolls?: Roll[];
 }
 
 export interface Action {
-  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'recover' | 'discard' | 'resolve-insight';
+  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'recover' | 'discard' | 'resolve-insight' | 'choose-chain' | 'roll-chain' | 'finish-chain';
   choice?: string;
   card?: string;
   unit?: string;
@@ -417,6 +421,12 @@ export function legalActions(game: Game): Action[] {
     const orders = pending.deck.length === 2 ? ['01', '10'] : ['012', '021', '102', '120', '201', '210'];
     return orders.map(choice => ({ type: 'resolve-insight', choice }));
   }
+  if (pending?.kind === 'chain') {
+    const gear = activeChainGear(game);
+    const continuation: Action[] = !gear ? eligibleChains(game).map(choice => ({ type: 'choose-chain', choice }))
+      : gear === 'E20' && game.chain!.nextRoll === undefined ? [{ type: 'roll-chain' }] : chainAttacks(game, gear);
+    return [...continuation, { type: 'finish-chain' }];
+  }
   if (pending?.kind === 'reincarnate') {
     const player = game.players[pending.owner];
     return [{ type: 'reincarnate', choice: 'no' }, ...(player.matter >= 1 && player.focus >= 1 ? [{ type: 'reincarnate' as const, choice: 'yes' }] : [])];
@@ -461,6 +471,7 @@ export function checkVictory(game: Game, rng: Rng = Math.random): boolean {
   if (game.pending?.kind === 'recover') game.players[game.pending.owner].grave.push(...game.pending.cards);
   for (const item of game.recoveries?.splice(0) ?? []) game.players[item.owner].grave.push(...item.cards);
   game.pending = undefined;
+  delete game.chain;
   for (const item of game.reincarnations.splice(0)) game.players[item.owner].grave.push(item.card);
   game.log.push({ text: `${game.players[winner].name} gana la partida.` });
   return true;
@@ -614,6 +625,15 @@ function settle(game: Game): void {
       return;
     }
     player.grave.push(item.card);
+  }
+  if (game.chain) {
+    const gear = activeChainGear(game);
+    const candidates = gear ? (chainAttacks(game, gear).length ? [gear] : []) : eligibleChains(game);
+    if (!candidates.length) delete game.chain;
+    else {
+      if (!gear && candidates.length === 1) game.chain.gear = candidates[0];
+      game.pending = { kind: 'chain', owner: game.active, target: game.chain.target };
+    }
   }
 }
 
@@ -852,9 +872,36 @@ function directHit(game: Game, attacker: Unit, target: Unit, amount: number): { 
   return { dealt, applied: amount };
 }
 
-export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean) {
+function chainGear(unit?: Unit): ChainGear[] {
+  return unit ? CHAIN_GEAR.filter(id => hasEquipment(unit, id)) : [];
+}
+
+export function activeChainGear(game: Game): ChainGear | undefined {
+  if (!game.chain) return;
+  const equipped = chainGear(unitById(game, game.chain.unit));
+  return game.chain.gear ?? (equipped.length === 1 ? equipped[0] : undefined);
+}
+
+function eligibleChains(game: Game): ChainGear[] {
+  return chainGear(unitById(game, game.chain?.unit)).filter(gear => chainAttacks(game, gear).length);
+}
+
+function chainAttacks(game: Game, gear: ChainGear): Action[] {
+  const chain = game.chain;
+  const attacker = unitById(game, chain?.unit);
+  if (!chain || !attacker || !enabled(game, attacker) || !hasEquipment(attacker, gear)) return [];
+  return attackActions(game, attacker).filter(action => {
+    if (action.target !== chain.target) return gear !== 'E05' && !chain.visited.includes(action.target!);
+    if (gear === 'E35') return false;
+    if (gear === 'E05' && chain.repeats > 0 && chain.firstRoll === 6) return false;
+    const damage = attackDamage(attacker, unitById(game, action.target), action.attackType!, false, chain.repeats + Number(gear === 'E20'));
+    return damage.physical + damage.mental > 0;
+  });
+}
+
+export function attackDamage(attacker: Unit, target: Unit | undefined, type: AttackType, critical: boolean, penalty = 0) {
   const criticalType = equippedItems(attacker).some(item => item.id.startsWith('E')) ? CARDS[attacker.card.id].attack! : type;
-  const base = Math.max(1, CARDS[attacker.mirrorAttack && target ? target.card.id : attacker.card.id].atk! - (attacker.weakenUntil?.base === undefined ? 0 : 2)) + Number(attacker.printed?.bloodlust !== undefined);
+  const base = Math.max(0, Math.max(1, CARDS[attacker.mirrorAttack && target ? target.card.id : attacker.card.id].atk! - (attacker.weakenUntil?.base === undefined ? 0 : 2)) + Number(attacker.printed?.bloodlust !== undefined) - penalty);
   const mythic = hasEquipment(attacker, 'E31') ? attacker.moved ? 1 : 2 : 0;
   let physical = (type === 'physical' ? base : 0) + Number(hasEquipment(attacker, 'E02')) + mythic;
   let mental = (type === 'mental' ? base : 0) + Number(hasEquipment(attacker, 'E18')) + mythic;
@@ -871,12 +918,25 @@ export function attackDamage(attacker: Unit, target: Unit | undefined, type: Att
 function attack(game: Game, action: Action, rng: Rng): void {
   const attacker = unitById(game, action.unit)!;
   const card = CARDS[attacker.card.id];
-  const result = die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng);
+  const chain = game.chain;
+  const gear = activeChainGear(game);
+  const repeat = !!chain && chain.target === action.target;
+  if (game.pending?.kind === 'chain') game.pending = undefined;
+  const result = chain?.nextRoll ?? (repeat && gear === 'E05' && chain.repeats === 0 ? chain.firstRoll : die(game, `${card.name}, ataque ${action.attackType === 'physical' ? 'físico' : 'mental'}`, rng));
+  if (chain?.nextRoll !== undefined) delete chain.nextRoll;
+  if (gear === 'E05' && repeat && chain!.repeats > 0 && result <= chain!.firstRoll) {
+    game.log.push({ text: `La cadena termina: ${result} no supera la primera tirada (${chain!.firstRoll}).` });
+    delete game.chain;
+    return;
+  }
+  const penalty = repeat ? chain!.repeats + Number(gear === 'E20') : 0;
+  if (repeat) chain!.repeats++;
   const target = unitById(game, action.target);
-  const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, result === 6);
+  const critical = !repeat && result === 6;
+  const { physical, mental, criticalType } = attackDamage(attacker, target, action.attackType!, critical, penalty);
   if (target) delete attacker.mirrorAttack;
   attacker.attacked = true;
-  if (attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
+  if (!chain && attacker.printed?.bloodlust !== undefined) delete attacker.printed.bloodlust;
   const dodged = !!target && ordinaryEvades(game, attacker, target, result, rng);
   let amount: number | undefined = physical + mental;
   let dealt = 0;
@@ -891,7 +951,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
       dealt += hit.dealt;
     }
     if (behind && unitById(game, behind.card.uid) && !ordinaryEvades(game, attacker, behind, result, rng)) {
-      const secondary = attackDamage(attacker, behind, action.attackType!, result === 6);
+      const secondary = attackDamage(attacker, behind, action.attackType!, critical, penalty);
       const hit = directHit(game, attacker, behind, secondary.physical + secondary.mental);
       dealt += hit.dealt;
       if (hit.applied !== undefined) game.log.push({ text: `Flecha Perforante: ${hit.applied} de daño a ${CARDS[behind.card.id].name}.` });
@@ -904,11 +964,16 @@ function attack(game: Game, action: Action, rng: Rng): void {
     victim.sanity = Math.max(0, victim.sanity - mental);
   }
   if (dealt > 0 && hasEquipment(attacker, 'E28') && unitById(game, attacker.card.uid)) attacker.damage = Math.max(0, attacker.damage - 1);
-  if (dodged) { checkVictory(game, rng); return; }
+  if (dodged) { delete game.chain; checkVictory(game, rng); return; }
   if (amount !== undefined) game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
-  if (result === 6 && criticalType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
-  if (result >= (card.attackEffect ? 4 : 3) && result <= 5) {
+  if (dealt > 0 && unitById(game, attacker.card.uid)) {
+    if (!chain && chainGear(attacker).length || chain && !repeat) {
+      game.chain = { unit: attacker.card.uid, target: action.target!, firstRoll: gear === 'E20' && chain ? chain.firstRoll : result, repeats: 0, visited: [...(chain?.visited ?? []), action.target!], ...(chain?.gear ? { gear: chain.gear } : {}) };
+    }
+  } else if (chain) delete game.chain;
+  if (!repeat && result === 6 && criticalType === 'mental') discardRandom(game, other(attacker.owner), true, rng);
+  if (!repeat && result >= (card.attackEffect ? 4 : 3) && result <= 5) {
     const effect: Extract<Pending, { kind: 'effect' }> = { kind: 'effect', owner: attacker.owner, target: action.target!, attackType: action.attackType!, ...(card.attackEffect ? { printedEffect: card.attackEffect, attacker: attacker.card.uid } : {}) };
     // A destroyed unit is not a mage target merely because it left the board.
     if (target && !unitById(game, target.card.uid) && !selfEffects.includes(card.attackEffect!)) return;
@@ -1003,6 +1068,15 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       break;
     }
     case 'attack': attack(next, action, rng); break;
+    case 'choose-chain': next.chain!.gear = action.choice as ChainGear; next.pending = undefined; break;
+    case 'roll-chain': {
+      const chain = next.chain!;
+      const result = die(next, 'Mente Divina', rng);
+      if (result >= chain.firstRoll) chain.nextRoll = result;
+      else { next.log.push({ text: `Mente Divina termina: ${result} es menor que la primera tirada (${chain.firstRoll}).` }); delete next.chain; next.pending = undefined; }
+      break;
+    }
+    case 'finish-chain': delete next.chain; next.pending = undefined; break;
     case 'effect': applyEffect(next, action.effect!, rng); break;
     case 'resolve-insight': {
       if (action.choice) {

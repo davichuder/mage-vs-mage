@@ -28,6 +28,7 @@ function viewOf(game: Game, base: MediumObservation): MediumObservation {
   const owner = decisionOwner(game);
   return {
     ...base, owner, phase: game.phase, reacting: !!game.pending, pending: game.pending,
+    ...(game.pending?.kind === 'chain' && game.chain ? { chain: { repeats: game.chain.repeats, ...(game.chain.nextRoll === undefined ? {} : { nextRoll: game.chain.nextRoll }) } } : {}),
     actions: legalActions(game), units: game.units, hand: game.players[owner].hand,
     players: game.players.map((player, index) => ({
       ...base.players[index], health: player.health, sanity: player.sanity,

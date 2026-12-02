@@ -23,6 +23,118 @@ function hit(game: ReturnType<typeof setup>, ...faces: number[]) {
   return applyAction(game, { type: 'attack', unit: 'source', target: 'target', attackType: 'physical' }, () => (faces[i++] - 0.5) / 6);
 }
 
+test('Replica offers a guaranteed same-target second hit without another die', () => {
+  let game = setup('E01', 'E05');
+  game = hit(game, 1);
+  const followUp = legalActions(game).find(action => action.type === 'attack' && action.target === 'target');
+  assert.ok(followUp);
+  const damage = game.units[1].damage;
+  game = applyAction(game, followUp, () => assert.fail('Replica second hit must not roll'));
+  assert.ok(game.units[1].damage > damage);
+});
+
+test('Replica offers a third hit while Ghost Dagger still deals damage', () => {
+  let seed = 42;
+  let game = createGame('hotseat', () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32),
+    undefined, ['C01', 'C01', 'E05', 'E18']);
+  game.active = 0;
+  game.phase = 'deploy';
+  game.players.forEach(player => Object.assign(player, { matter: 12, focus: 12, turns: 2 }));
+  game.units = [makeUnit({ uid: 'source', id: 'C01' }, 0, 6, 1), makeUnit({ uid: 'target', id: 'C01' }, 1, 12, 1)];
+  for (const id of ['E05', 'E18']) game = applyAction(game, { type: 'play', card: `0-${id}-0`, target: 'source' });
+  for (let i = 0; i < 2; i++) game = applyAction(game, { type: 'end' });
+  game = hit(game, 2);
+  game = applyAction(game, legalActions(game).find(action => action.type === 'attack')!, () => assert.fail('Replica second hit must not roll'));
+  assert.equal(game.units.find(unit => unit.card.uid === 'target')?.damage, 4);
+  const followUp = legalActions(game).find(action => action.type === 'attack');
+  assert.ok(followUp);
+  game = applyAction(game, followUp, () => 2.5 / 6);
+  assert.equal(game.units.find(unit => unit.card.uid === 'target'), undefined);
+  assert.equal(game.chain, undefined);
+});
+
+test('Planner can attack each new legal target with its own ordinary roll', () => {
+  let game = setup('E01', 'E35');
+  game.units.push(makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0), makeUnit({ uid: 'third', id: 'C01' }, 1, 0, 0));
+  const attacks = () => legalActions(game).filter(action => action.type === 'attack');
+  game = hit(game, 1);
+  assert.deepEqual(attacks().map(action => action.target), ['new', 'third']);
+  let rolls = 0;
+  game = applyAction(game, attacks()[0], () => { rolls++; return 3.5 / 6; });
+  assert.equal(rolls, 1);
+  assert.equal(game.pending?.kind, 'effect');
+  game = applyAction(game, { type: 'effect', effect: 'bleed' });
+  assert.deepEqual(attacks().map(action => action.target), ['third']);
+  game = applyAction(game, attacks()[0], () => { rolls++; return 5.5 / 6; });
+  assert.equal(rolls, 2);
+  assert.equal(game.units.find(unit => unit.card.uid === 'third')?.damage, 4);
+  assert.equal(game.chain, undefined);
+});
+
+test('Divine Mind requires a continuation roll before selecting a target', () => {
+  let game = setup('E01', 'E20');
+  game = hit(game, 1);
+  assert.deepEqual(legalActions(game).map(action => action.type).sort(), ['finish-chain', 'roll-chain']);
+});
+
+test('mixed chains wait for the initial effect and expose detached legal bot choices', () => {
+  let n = 0;
+  let game = createGame('hotseat', () => n++ % 2 ? 0 : 0.9, undefined, ['C02', 'C01', 'E05', 'E20', 'E35']);
+  game.phase = 'deploy';
+  game.players.forEach(player => Object.assign(player, { matter: 20, focus: 20, turns: 1 }));
+  game.units = [makeUnit({ uid: 'source', id: 'C02' }, 0, 6, 0), makeUnit({ uid: 'target', id: 'C01' }, 1, 12, 0), makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0)];
+  for (const id of ['E05', 'E20', 'E35']) game = applyAction(game, { type: 'play', card: `0-${id}-0`, target: 'source' });
+  game.phase = 'combat';
+  game = hit(game, 4);
+  assert.equal(game.pending?.kind, 'effect');
+  game = applyAction(game, { type: 'effect', effect: 'bleed' });
+  assert.deepEqual(legalActions(game).map(action => action.type), ['choose-chain', 'choose-chain', 'choose-chain', 'finish-chain']);
+  const before = structuredClone(game);
+  const view = mediumObservation(game);
+  view.chain!.repeats = 99;
+  assert.deepEqual(game, before);
+  for (const difficulty of BOT_DIFFICULTIES) {
+    const choice = chooseBotAction(game, difficulty.id, () => 0.5);
+    assert.ok(legalActions(game).some(action => JSON.stringify(action) === JSON.stringify(choice)), difficulty.id);
+  }
+  game = applyAction(game, { type: 'choose-chain', choice: 'E35' });
+  assert.deepEqual(legalActions(game).filter(action => action.type === 'attack').map(action => action.target), ['new']);
+  game = applyAction(game, legalActions(game).find(action => action.type === 'attack')!, () => 0);
+  assert.equal(game.chain, undefined);
+});
+
+test('Divine Mind keeps its original threshold, reuses the die and forbids revisiting targets', () => {
+  let game = setup('E01', 'E20');
+  game.units.push(makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0), makeUnit({ uid: 'third', id: 'C01' }, 1, 0, 0));
+  game = hit(game, 4);
+  game = applyAction(game, { type: 'effect', effect: 'bleed' });
+  const failed = applyAction(game, { type: 'roll-chain' }, () => 2.5 / 6);
+  assert.equal(failed.chain, undefined);
+  game = applyAction(game, { type: 'roll-chain' }, () => 3.5 / 6);
+  game = applyAction(game, legalActions(game).find(action => action.target === 'target')!, () => assert.fail('Continuation die must be reused'));
+  assert.equal(game.units.find(unit => unit.card.uid === 'target')!.damage, 3);
+  game = applyAction(game, { type: 'roll-chain' }, () => 3.5 / 6);
+  game = applyAction(game, legalActions(game).find(action => action.target === 'new')!, () => assert.fail('Continuation die must be reused'));
+  assert.equal(game.pending?.kind, 'effect');
+  game = applyAction(game, { type: 'effect', effect: 'bleed' });
+  game = applyAction(game, { type: 'roll-chain' }, () => 3.5 / 6);
+  assert.deepEqual(legalActions(game).filter(action => action.type === 'attack').map(action => action.target), ['new', 'third']);
+});
+
+test('Ouroboros owner resolves recovery before a Planner continuation', () => {
+  let game = setup('E21', 'E35');
+  game.units[1].damage = 4;
+  game.units.push(makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0));
+  game = hit(game, 1);
+  assert.equal(game.pending?.kind, 'recover');
+  assert.equal(game.pending?.owner, 1);
+  game = applyAction(game, { type: 'recover', card: 'target' });
+  assert.equal(game.pending?.kind, 'chain');
+  assert.equal(game.pending?.owner, 0);
+  assert.ok(legalActions(game).some(action => action.type === 'attack' && action.target === 'new'));
+});
+
 test('Ouroboros offers the exact fallen creature and equipment for recovery', () => {
   for (const selected of ['target', '1-E21-0']) {
     let game = setup('E21');

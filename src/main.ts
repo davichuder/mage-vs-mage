@@ -4,7 +4,7 @@ import { CARD_BY_ID } from './game/catalog.ts';
 import { CARD_LORE, CARD_ORIGIN } from './game/card-lore.ts';
 import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
-import type { AttackType } from './game/cards.ts';
+import type { AttackType, CardId } from './game/cards.ts';
 import type { CardDefinition } from './game/catalog.ts';
 import { createGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
@@ -292,6 +292,13 @@ function describeAction(action: Action): string {
     return `Lanzar desde ${coordinate(action.source!)}`;
   }
   if (action.type === 'discard') return 'Descartar esta carta';
+  if (action.type === 'choose-chain') return CARD_BY_ID[action.choice as CardId].name;
+  if (action.type === 'roll-chain') return 'Tirar para continuar';
+  if (action.type === 'finish-chain') return 'Terminar la cadena';
+  if (action.type === 'attack') {
+    const target = unitById(game!, action.target);
+    return `${target ? CARD_BY_ID[target.card.id].name : 'Mago'} · ${action.attackType === 'physical' ? 'Físico' : 'Mental'}`;
+  }
   return 'Resolver acción';
 }
 
@@ -321,6 +328,8 @@ function commandPanel(): string {
   } else if (state.pending?.kind === 'recover') {
     const cards = state.pending.cards;
     content = `<h2>Piel de Ouroboros</h2><p>Elige una carta para devolverla a tu mano.</p>${actions.map(action => actionButton(action, CARD_BY_ID[cards.find(card => card.uid === action.card)!.id].name)).join('')}`;
+  } else if (state.pending?.kind === 'chain') {
+    content = `<h2>Cadena de ataques</h2><p>Elige cómo continuar o termina la cadena.</p>${actions.map(action => actionButton(action, describeAction(action))).join('')}`;
   } else if (state.pending?.kind === 'reincarnate') {
     const card = CARD_BY_ID[state.pending.card.id];
     content = `<h2>Reencarnación</h2>${glyph(card)}<h3>${escape(card.name)}</h3><p>Paga 1 de Materia y 1 de Foco para devolverla a las últimas tres posiciones de tu mazo.</p>${actions.map(action => actionButton(action, action.choice === 'yes' ? 'Pagar y reencarnar' : 'Enviar al cementerio')).join('')}`;
@@ -390,7 +399,7 @@ function turnPanel(): string {
   const state = game!;
   const owner = decisionOwner(state);
   const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete y después finaliza el turno.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
-  const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : state.pending.kind === 'insight' ? 'Resuelve la visión privada para continuar.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
+  const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : state.pending.kind === 'insight' ? 'Resuelve la visión privada para continuar.' : state.pending.kind === 'chain' ? 'Decide si continúas la cadena.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
   const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
   const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard'] as const;
   return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;

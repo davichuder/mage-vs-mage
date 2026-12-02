@@ -95,5 +95,6 @@ export function mediumObservation(game: Game): MediumObservation {
       ? { kind: pending.kind, card: knownCard(pending.card) }
       : { kind: pending.kind, target: pending.target, ...(pending.kind === 'opportunity' ? { cell: pending.cell } : {}) }
       : undefined,
+    ...(game.chain && pending?.kind === 'chain' ? { chain: { repeats: game.chain.repeats, ...(game.chain.nextRoll === undefined ? {} : { nextRoll: game.chain.nextRoll }) } } : {}),
   };
 }
