@@ -59,9 +59,11 @@ test('Sobreestimulación applies after a lethal hit and increases next normal mo
 });
 
 test('explicit recipes reject unsupported inventory cards', () => {
-  for (const id of ['N999', 'E05', 'S01', 'toString']) {
+  for (const id of ['N999', 'C07', 'S01', 'toString']) {
     assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), /Unsupported card/);
   }
+  const game = createGame('hotseat', rng, undefined, ['E05']);
+  for (const player of game.players) assert.deepEqual([...player.hand, ...player.deck].map(card => card.id), ['E05']);
 });
 
 test('legacy ordered recipe preserves occurrence IDs and default deck size', () => {

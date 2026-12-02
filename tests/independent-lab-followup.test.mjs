@@ -1,19 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { planBatch, seededRng, simulateMatch, summarizeBot } from '../src/game/simulation.ts';
-import { createGame, applyAction } from '../src/game/engine.ts';
+import { LAB_PRESETS, batchAttempts, planBatch, seededRng, simulateMatch, summarizeBot } from '../src/game/simulation.ts';
+import { createGame, createLiveGame, applyAction } from '../src/game/engine.ts';
 
-for (const n of [30, 96, 384]) {
-  const jobs = planBatch({ gamesPerPair: n, seed: 0xffffffff });
-  assert.equal(jobs.length, 16 * n);
-  const counts = new Map();
-  for (const job of jobs) {
-    const game = createGame('bot', seededRng(job.seed), job.bots);
-    const key = [job.bots[game.active], job.bots[1 - game.active]].join('/');
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+const policies = ['easy', 'easy-guided', 'medium', 'hard', 'very-hard'];
+assert.deepEqual(LAB_PRESETS, [
+  { gamesPerPair: 30, margin: 17.9 }, { gamesPerPair: 97, margin: 10 },
+  { gamesPerPair: 385, margin: 5 }, { gamesPerPair: 9604, margin: 1 },
+]);
+for (const { gamesPerPair: n } of LAB_PRESETS) {
+  assert.equal(batchAttempts({ gamesPerPair: n, seed: 0xffffffff }), 25 * n);
+}
+for (const n of [30, 97, 385]) {
+  for (const [live, create] of [[false, createGame], [true, createLiveGame]]) {
+    const jobs = planBatch({ gamesPerPair: n, seed: 0xffffffff }, live);
+    assert.equal(jobs.length, 25 * n);
+    const counts = new Map();
+    for (const job of jobs) {
+      const game = create('bot', seededRng(job.seed), job.bots);
+      const key = [job.bots[game.active], job.bots[1 - game.active]].join('/');
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    assert.equal(counts.size, 25);
+    for (const a of policies) for (const b of policies) assert.equal(counts.get(`${a}/${b}`), n);
   }
-  assert.equal(counts.size, 16);
-  assert.ok([...counts.values()].every(count => count === n));
 }
 
 const records = [];
