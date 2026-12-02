@@ -1,5 +1,5 @@
-import { CARDS } from '../cards.ts';
-import { applyAction, decisionOwner, legalActions, opportunityAttackers, other, remainingRes } from '../engine.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
+import { applyAction, decisionOwner, equippedItems, legalActions, maneuverTeleporters, opportunityAttackers, other, remainingRes } from '../engine.ts';
 import type { Action, Game, Owner, Rng } from '../engine.ts';
 import { mediumUtility } from './medium.ts';
 import type { MediumObservation } from './types.ts';
@@ -28,6 +28,7 @@ function viewOf(game: Game, base: MediumObservation): MediumObservation {
   const owner = decisionOwner(game);
   return {
     ...base, owner, phase: game.phase, reacting: !!game.pending, pending: game.pending,
+    ...(game.pending?.kind === 'chain' && game.chain ? { chain: { repeats: game.chain.repeats, ...(game.chain.nextRoll === undefined ? {} : { nextRoll: game.chain.nextRoll }) } } : {}),
     actions: legalActions(game), units: game.units, hand: game.players[owner].hand,
     players: game.players.map((player, index) => ({
       ...base.players[index], health: player.health, sanity: player.sanity,
@@ -45,6 +46,23 @@ function ranked(actions: readonly Action[], view: MediumObservation, count: numb
 
 function project(game: Game, action: Action, face: number, base: MediumObservation): Game {
   const rng = () => (face - 0.5) / 6;
+  const instance = action.type === 'play' ? game.players[game.active].hand.find(card => card.uid === action.card) : undefined;
+  const card = instance && CARDS[instance.id];
+  const recast = action.recast && game.players[game.active].grave.find(item => item.uid === action.recast);
+  const effect = recast ? CARDS[recast.id].spellEffect : card?.spellEffect;
+  if (instance && card && (effect === 'draw' || effect === 'steal' || effect === 'reorder-deck' || effect === 'peek-hand' || effect === 'peek-mixed')) {
+    // Unknown cards cannot be projected; pay the public cost without guessing identities.
+    const next = structuredClone(game);
+    const player = next.players[next.active];
+    player.hand = player.hand.filter(item => item.uid !== instance.uid);
+    if (recast) {
+      player.grave = player.grave.filter(item => item.uid !== recast.uid);
+      player.grave.push(recast);
+    }
+    player.grave.push(instance);
+    player.matter -= card.matter; player.focus -= card.focus;
+    return next;
+  }
   let next = applyAction(game, action, rng);
   while (next.pending) {
     const actions = legalActions(next);
@@ -56,6 +74,10 @@ function project(game: Game, action: Action, face: number, base: MediumObservati
 }
 
 function expected(game: Game, action: Action, base: MediumObservation, value: (next: Game) => number): number {
+  if (action.type === 'end' && game.phase === 'deploy' && maneuverTeleporters(game).length) {
+    // ponytail: reuse one sampled face if multiple bearers roll; independent branches would grow exponentially.
+    return (value(project(game, action, 1, base)) + value(project(game, action, 4, base))) / 2;
+  }
   const rolls = action.type === 'attack' || (action.type === 'move' &&
     opportunityAttackers(game, game.units.find(unit => unit.card.uid === action.unit)!).length > 0);
   // Exact public D6 categories: 1–2, 3–5, 6. These are possibilities, not future RNG reads.
@@ -68,7 +90,7 @@ function boardValue(game: Game, owner: Owner): number {
   const bars = game.players.reduce((sum, player, index) => sum + (index === owner ? 1 : -1) *
     (player.health + player.sanity), 0);
   return bars + game.units.reduce((sum, unit) => sum + (unit.owner === owner ? 1 : -1) *
-    (2 * CARDS[unit.card.id].atk! + 0.4 * remainingRes(unit) + (unit.equipment ? 1 : 0) - (unit.stunUntil !== undefined ? 1 : 0)), 0);
+    (2 * CARDS[unit.card.id].atk! + 0.4 * remainingRes(unit) + equippedItems(unit).length - (unit.stunUntil !== undefined ? 1 : 0)), 0);
 }
 
 function responseValue(game: Game, base: MediumObservation): number {
@@ -77,7 +99,7 @@ function responseValue(game: Game, base: MediumObservation): number {
   const reply = structuredClone(game);
   reply.active = other(base.owner); reply.phase = 'combat';
   reply.players[reply.active].turns++;
-  for (const unit of reply.units) if (unit.owner === reply.active) unit.attacked = false;
+  for (const unit of reply.units) { delete unit.evadeAttempts; if (unit.owner === reply.active) unit.attacked = false; }
   const attacks = ranked(legalActions(reply).filter(action => action.type === 'attack'), viewOf(reply, base), 2);
   return Math.min(value, ...attacks.map(action => expected(reply, action, base, next => boardValue(next, base.owner))));
 }

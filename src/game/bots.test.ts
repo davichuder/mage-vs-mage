@@ -6,8 +6,8 @@ import { chooseRandomAction } from './session.ts';
 import { chooseEasyAction } from './bots/easy.ts';
 import type { BotDifficulty } from './bots.ts';
 
-test('only implemented difficulties are available and Easy preserves current choices', () => {
-  assert.deepEqual(BOT_DIFFICULTIES.map(level => level.id), ['easy', 'medium', 'hard', 'very-hard']);
+test('only implemented difficulties are available and Very Easy preserves legacy choices', () => {
+  assert.deepEqual(BOT_DIFFICULTIES.map(level => level.id), ['easy', 'easy-guided', 'medium', 'hard', 'very-hard']);
   const game = createGame('bot');
   for (const phase of ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard', 'finished'] as const) {
     game.phase = phase;

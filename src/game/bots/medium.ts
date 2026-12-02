@@ -1,6 +1,6 @@
-import { CARDS } from '../cards.ts';
+import { PLAYABLE_CARD_BY_ID as CARDS } from '../cards.ts';
 import type { CardInstance } from '../cards.ts';
-import { attackActions, column, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
+import { attackActions, attackDamage, column, equippedItems, incomingDamage, opportunityAttackers, other, rear, remainingRes, row } from '../engine.ts';
 import type { MediumObservation } from './types.ts';
 import type { Action, Rng, Unit } from '../engine.ts';
 
@@ -25,20 +25,38 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
     return Math.min(3, 20 - bar) * (bar <= 5 ? 2 : 1.2) - 1;
   }
   if (card.id === 'M04') return Math.max(0, ...player.grave.filter(c => CARDS[c.id].family === 'mind' && CARDS[c.id].kind === 'creature').map(c => cardValue(c, view))) * 0.7 - 1;
+  if (card.id === 'S03') return (player.health === player.sanity ? 2 * Math.min(2, 20 - player.health) : Math.min(4, 20 - Math.min(player.health, player.sanity))) * 1.2 - 1;
+  if (card.spellEffect === 'draw') return Math.min(2, player.deckCount) * 2 - 1;
+  if (card.spellEffect === 'draw-grave') return Math.min(2, player.grave.length) * 2 - 1;
+  if (card.spellEffect === 'steal') return view.players[other(view.owner)].handCount ? 2 : -1;
+  if (card.opponentLoss) return card.opponentLoss.reduce((sum, [stat, amount]) => sum + Math.min(amount, view.players[other(view.owner)][stat]), 0);
+  if (card.spellEffect === 'damage-unit') return view.units.some(unit => unit.owner !== view.owner) ? 2 : -1;
+  if (card.spellEffect === 'relay' || card.spellEffect === 'bounce-enemy' || card.spellEffect === 'bounce-ally' || card.spellEffect === 'swap-control') return 2;
+  if (card.weaken || card.spellEffect === 'fracture' || card.spellEffect === 'ward' || card.spellEffect === 'mirror' || card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res') return 2;
+  if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
+  if (card.pact) return view.hand.some(gift => gift.uid !== instance.uid && CARDS[gift.id].kind === card.pact!.gift) ? 1 : 0;
   if (card.id === 'H03') return view.units.some(unit => unit.owner !== view.owner && [1, 2].includes(row(unit.cell))) ? 4 : -1;
-  return view.units.some(unit => unit.owner === view.owner && !unit.equipment) ? 1.5 : -1;
+  return view.units.some(unit => unit.owner === view.owner && !equippedItems(unit).some(item => CARDS[item.id].family === card.family)) ? 1.5 : -1;
 }
 
 function attackValue(action: Action, view: MediumObservation, units = view.units): number {
   const attacker = units.find(unit => unit.card.uid === action.unit)!;
   const target = units.find(unit => unit.card.uid === action.target);
   const enemy = view.players[other(attacker.owner)];
+  if (attacker.weakenUntil || attacker.mirrorAttack || target?.fractured || target?.warded || [...equippedItems(attacker), ...(target ? equippedItems(target) : [])].some(item => item.id.startsWith('E'))) {
+    const normal = attackDamage(attacker, target, action.attackType!, false);
+    const critical = attackDamage(attacker, target, action.attackType!, true);
+    const value = (hit: typeof normal) => target ? Math.min(remainingRes(target), incomingDamage(target, hit.physical + hit.mental)) : Math.min(enemy.health, hit.physical) + Math.min(enemy.sanity, hit.mental);
+    const veil = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E23') && !target.evadeUsed;
+    const hiisi = target && !equippedItems(attacker).some(item => item.id === 'E13') && equippedItems(target).some(item => item.id === 'E30') && (target.evadeAttempts ?? 0) < 4;
+    return (veil ? 0 : (5 * value(normal) * (hiisi ? 0.5 : 1) + value(critical)) / 6) + (target ? equippedItems(target).length : 0);
+  }
   const bar = target ? remainingRes(target) : action.attackType === 'physical' ? enemy.health : enemy.sanity;
   const atk = CARDS[attacker.card.id].atk!;
   const critical = action.attackType === 'physical' ? 2 : 0;
   const damage = (5 * Math.min(bar, atk) + Math.min(bar, atk + critical)) / 6;
   const kill = atk >= bar ? 1 : atk + critical >= bar ? 1 / 6 : 0;
-  if (target) return damage + kill * (2 + CARDS[target.card.id].atk! * 0.6 + (target.equipment ? 1 : 0));
+  if (target) return damage + kill * (2 + CARDS[target.card.id].atk! * 0.6 + equippedItems(target).length);
   return damage * 1.5 + kill * 12 + 3 / Math.max(1, bar) + (action.attackType === 'mental' && enemy.handCount ? 0.5 : 0);
 }
 
@@ -72,6 +90,9 @@ function utility(action: Action, view: MediumObservation): number {
     return sum + Math.max(0, cardValue(instance, view)) / (1 + deficit);
   }, 0);
   if (action.type === 'end') return 0;
+  if (action.type === 'finish-chain') return 0;
+  if (action.type === 'roll-chain') return 2;
+  if (action.type === 'choose-chain') return action.choice === 'E20' ? 1.5 : 2;
   if (action.type === 'recharge') {
     const matter = player.matter + (action.choice === 'matter' ? 2 : action.choice === 'both' ? 1 : 0);
     const focus = player.focus + (action.choice === 'focus' ? 2 : action.choice === 'both' ? 1 : 0);
@@ -91,8 +112,18 @@ function utility(action: Action, view: MediumObservation): number {
     }
     if (card.id === 'H03') return value + (remainingRes(target!) <= 2 ? 4 : 1) + (enemy.sanity <= 2 ? 15 : 0);
     if (card.id === 'M04') return cardValue(player.grave.find(card => card.uid === action.target)!, view) * 0.7 - 0.5;
+    if (card.recallKind) {
+      const recalled = player.grave.find(item => item.uid === action.target)!;
+      return CARDS[recalled.id].recallKind ? 1 : cardValue(recalled, view) * 0.7 - 0.5;
+    }
+    if (card.pact) {
+      const gift = view.hand.find(c => c.uid === action.target)!;
+      const reward = card.pact.rewards[action.choice === '1' ? 1 : 0].reduce((sum, [key, amount]) =>
+        sum + (key === 'health' || key === 'sanity' ? Math.min(20 - player[key], amount) * (player[key] <= 5 ? 3 : 1.2) : amount * (player[key] < 4 ? 1.25 : 0.25)), 0);
+      return reward - 0.45 * Math.max(0, cardValue(gift, view));
+    }
     if (card.kind === 'equipment') {
-      const equipped = { ...target!, equipment: instance };
+      const equipped = target!.equipment ? { ...target!, extraEquipment: [...(target!.extraEquipment ?? []), instance] } : { ...target!, equipment: instance };
       const units = view.units.map(piece => piece === target ? equipped : piece);
       return 0.5 + Math.max(0, bestAttack(equipped, view, units) - bestAttack(target!, view)) * (target!.attacked ? 0.4 : 1);
     }
@@ -123,6 +154,7 @@ function utility(action: Action, view: MediumObservation): number {
     if (action.effect === 'delirium') return enemy.delirium === 2 ? -0.5 : enemy.sanity <= 4 ? 8 : 3;
     return 1 + Math.min(enemy.handCount, 3) * 0.4;
   }
+  if (action.type === 'recover') return cardValue(view.pending!.cards!.find(card => card.uid === action.card)!, view);
   if (action.type === 'reincarnate') return action.choice === 'no' ? 0 :
     Math.max(1, cardValue(view.pending!.card!, view)) - (player.matter <= 1 || player.focus <= 1 ? 1.5 : 0) + (player.deckCount === 0 ? 3 : 0);
   // Every legal opportunity defender deals the same fixed 1 damage on 3–6.

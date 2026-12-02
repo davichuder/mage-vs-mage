@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+test('S9: spectator renders retain connected controls while refreshing the match', async () => {
+  const source = await readFile(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(source, /updateSpectatorView\(app,/);
+  const { updateSpectatorView } = await import('../src/game/spectator-controls.ts');
+  const make = value => ({ innerHTML: value, textContent: value, disabled: false });
+  const selectors = ['.turn-panel', '.table-area', '.dice-panel', '.chronicle', '[data-spectator-notices]', '[data-spectator-effect]', '.bot-status h2', '[data-spectator-pause]', '[data-spectator-step]'];
+  const current = Object.fromEntries(selectors.map(selector => [selector, make('old')]));
+  const next = Object.fromEntries(selectors.map(selector => [selector, make('new')]));
+  next['[data-spectator-step]'].disabled = true;
+  const select = { isConnected: true, value: '50' };
+  current['[data-spectator-speed]'] = select;
+  const root = { querySelector: selector => current[selector] };
+  const fresh = { querySelector: selector => next[selector] };
+  assert.equal(updateSpectatorView(root, fresh), true);
+  assert.equal(root.querySelector('[data-spectator-speed]'), select);
+  assert.equal(select.isConnected, true);
+  assert.equal(select.value, '50');
+  assert.equal(current['.table-area'].innerHTML, 'new');
+  assert.equal(current['[data-spectator-pause]'].textContent, 'new');
+  assert.equal(current['[data-spectator-step]'].disabled, true);
+});

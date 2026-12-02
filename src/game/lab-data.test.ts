@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { matrixCell, observations, chartSVG, orientPair } from './lab-data.ts';
+import { BOT_DIFFICULTIES } from './bots.ts';
+import type { BotDifficulty } from './bots.ts';
+import { createGame } from './engine.ts';
+import { createMatchStats, matchSnapshot } from './statistics.ts';
+import type { MatchRecord } from './simulation.ts';
+import { readFileSync } from 'node:fs';
+import { starterResults } from './lab-data.ts';
+import { wilson95 } from './statistics.ts';
+import { summarizeBot } from './simulation.ts';
+import * as labData from './lab-data.ts';
+
+test('general card usage aggregates both players and excludes incomplete matches', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game);
+  stats.cardActions[0].plays = { C01: 2, C04: 1 };
+  stats.cardActions[1].plays = { C01: 3, C04: 2 };
+  const record: MatchRecord = { index: 0, seed: 1, bots: ['easy', 'medium'], status: 'completed', snapshot: matchSnapshot(game, stats) };
+  const summary = summarizeBot([record, { ...record, index: 1, status: 'failed' }], undefined);
+  assert.deepEqual(summary.cardActions.top.creature, [{ id: 'C01', count: 5 }]);
+  assert.deepEqual(summary.cardActions.top.spell, [{ id: 'C04', count: 3 }]);
+  assert.equal(summary.cardActions.observations, 2);
+  assert.deepEqual(summarizeBot([record], 'easy').cardActions.top.creature, [{ id: 'C01', count: 2 }]);
+  record.snapshot!.players[0].cardActions!.plays = { C01: 2, C02: 1, C03: 1, M01: 1, M02: 1, H01: 1 };
+  assert.equal(summarizeBot([record], undefined).cardActions.top.creature.length, 6);
+  assert.equal(summarizeBot([record], 'easy').cardActions.top.creature.length, 5);
+  const renderedCount = (bot?: BotDifficulty) => labData.renderTopCards(summarizeBot([record], bot).cardActions.top)
+    .split('<strong>Hechizos</strong>')[0].match(/class="top-card-bar"/g)?.length;
+  assert.equal(renderedCount('easy'), 5);
+  assert.equal(renderedCount(), 6);
+});
+
+test('pooled role filter selects the actual starter', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game); stats.first = 1;
+  const record: MatchRecord = { index: 0, seed: 1, bots: ['easy', 'medium'], status: 'completed', snapshot: matchSnapshot(game, stats) };
+  const pooled = (labData as unknown as { pooledObservations?: (r: MatchRecord[], f: object) => { owner: number }[] }).pooledObservations;
+  assert.equal(typeof pooled, 'function');
+  assert.deepEqual(pooled!([record], { starts: true }).map(row => row.owner), [1]);
+  assert.deepEqual(pooled!([record], { starts: false }).map(row => row.owner), [0]);
+});
+
+test('general duration counts each completed game once', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game); stats.first = 1;
+  const record: MatchRecord = { index: 0, seed: 1, bots: ['easy', 'medium'], status: 'completed', snapshot: matchSnapshot(game, stats) };
+  const data = labData as unknown as { pooledObservations?: (r: MatchRecord[], f: object) => unknown[]; pooledGames?: (rows: unknown[]) => unknown[] };
+  assert.equal(typeof data.pooledObservations, 'function');
+  assert.equal(typeof data.pooledGames, 'function');
+  const rows = data.pooledObservations!([record, { ...record, index: 1, status: 'failed' }], {});
+  assert.equal(rows.length, 2);
+  assert.equal(data.pooledGames!(rows).length, 1);
+});
+
+test('report consumes the accessible ECharts presentation', async () => {
+  const { chartOption } = await import('./lab-charts.ts');
+  const option = chartOption('box', [1, 3, 5], [2], ['A', 'B'], 'Turnos', { a: '#fff', b: '#aaa', text: '#fff', muted: '#ccc', grid: '#333', surface: '#111' });
+  assert.match(JSON.stringify(option.aria), /mediana 3/);
+  const source = readFileSync(new URL('../lab.ts', import.meta.url), 'utf8');
+  assert.match(source, /createCharts\(results\)/);
+  assert.match(source, /charts\.update\(/);
+});
+
+test('starter reporting uses actual initiative and ignores incomplete games', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game); stats.first = 1;
+  const record: MatchRecord = { index: 0, seed: 1, bots: ['easy', 'easy'], status: 'completed', snapshot: matchSnapshot(game, stats) };
+  assert.deepEqual(starterResults([record, { ...record, index: 1, status: 'failed' }], 'easy', 'easy', {}), { wins: 0, count: 1 });
+  assert.deepEqual(observations([record], 'easy', 'easy', { starts: true }).map(row => row.owner), [1]);
+  const sample = Array.from({ length: 23 }, (_, index) => ({ ...record, index }));
+  assert.deepEqual(starterResults(sample, 'easy', 'easy', {}), { wins: 0, count: 23 });
+  assert.deepEqual(matrixCell(sample, 'easy', 'easy'), { wins: 23, count: 46 });
+  assert.equal(wilson95(0, 0), null);
+  assert.ok(wilson95(0, 23)![1] > 0);
+});
+
+test('pair selection preserves orientation without duplicating matchups', () => {
+  const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
+  const index = orientPair(pairs, 'easy', 'medium');
+  assert.deepEqual(pairs[index], ['easy', 'medium']);
+  assert.equal(orientPair(pairs, 'medium', 'easy'), index);
+  assert.deepEqual(pairs[index], ['medium', 'easy']);
+  const mirror = orientPair(pairs, 'easy', 'easy');
+  assert.deepEqual(pairs[mirror], ['easy', 'easy']);
+  assert.equal(pairs.length, 15);
+  assert.equal(new Set(pairs.map(pair => [...pair].sort().join(':'))).size, 15);
+});
+
+test('matrix and filtered observations use both mirror owners and real denominators', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game); stats.first = 1;
+  const record: MatchRecord = { index: 0, seed: 1, bots: ['easy', 'easy'], status: 'completed', snapshot: matchSnapshot(game, stats) };
+  assert.deepEqual(matrixCell([record], 'easy', 'easy'), { wins: 1, count: 2 });
+  assert.deepEqual(matrixCell([], 'easy', 'easy'), { wins: 0, count: 0 });
+  assert.deepEqual(observations([record], 'easy', 'easy', { starts: true }).map(o => o.owner), [1]);
+  assert.deepEqual(observations([record], 'easy', 'easy', { side: 0, starts: false }).map(o => o.owner), [0]);
+  const failed = { ...record, status: 'failed' as const };
+  assert.equal(observations([failed], 'easy', 'easy', {}).length, 0);
+  const distinct: MatchRecord = { ...record, bots: ['easy', 'medium'] };
+  assert.deepEqual(matrixCell([distinct], 'easy', 'medium'), { wins: 1, count: 1 });
+  assert.deepEqual(matrixCell([distinct], 'medium', 'easy'), { wins: 0, count: 1 });
+});
+
+test('running updates target result containers instead of replacing filter controls or details', () => {
+  const html = readFileSync(new URL('../../lab.html', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../lab.ts', import.meta.url), 'utf8');
+  for (const id of ['pair', 'starts', 'side']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /<details><summary>Tabla exacta[^]*id="exact"[^]*<\/details>/);
+  assert.match(source, /results\.innerHTML/);
+  assert.match(source, /exact\.innerHTML/);
+  assert.doesNotMatch(source, /(?:document\.body|pairSelect|metricSelect|side|starts)\.innerHTML\s*=/);
+});
+
+test('charts stay finite and accessible for empty, single and constant samples', () => {
+  for (const data of [[[], []], [[3], []], [[4, 4], [4]]] as number[][][]) {
+    for (const type of ['box', 'histogram', 'line'] as const) {
+      const svg = chartSVG(type, data[0], data[1], ['A', 'B'], 'Turnos');
+      assert.match(svg, /<title>/); assert.match(svg, /<desc>/);
+      assert.doesNotMatch(svg, /NaN|Infinity/);
+      assert.match(svg, /n=/);
+    }
+  }
+});

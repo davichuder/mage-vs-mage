@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es" data-theme="mage">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#151b1e"><title>Laboratorio · Mage vs. Mage</title><link rel="icon" href="/sigil.svg"></head>
+<body>
+<header class="lab-header"><a href="/">Mage vs. Mage</a><span>Laboratorio de duelos</span><a class="btn btn-ghost btn-sm" href="/">Volver al juego</a></header>
+<main class="lab">
+  <h1>Laboratorio de duelos</h1><p>Enfrenta a los bots sin animaciones y compara los resultados de cada encuentro.</p>
+  <form id="setup" class="setup">
+    <label>Enfrentamientos<select class="select" name="mode"><option value="all">Todos los enfrentamientos</option><option value="pair">Elegir dos bots</option></select></label>
+    <label>Bot A<select class="select" name="botA" disabled></select></label><label>Bot B<select class="select" name="botB" disabled></select></label>
+    <label>Intentos por configuración inicial<select class="select" name="size"></select></label>
+    <label>Semilla<input class="input" name="seed" type="number" min="0" max="4294967295" step="1" value="1" required></label>
+    <label>Procesos simultáneos<select class="select" name="workers"><option value="">Automático</option></select></label>
+    <div class="actions"><button class="btn btn-primary" type="submit">Iniciar simulación</button><button class="btn" type="button" id="cancel" disabled>Cancelar</button><button class="btn" type="button" id="resume" hidden>Continuar</button><button class="btn" type="button" id="clear-results" disabled>Limpiar resultados</button></div>
+  </form>
+  <p id="worker-plan"></p>
+  <section aria-labelledby="progress-title"><h2 id="progress-title">Progreso</h2><progress class="progress progress-primary" id="progress" value="0" max="1">0</progress><p id="status" role="status" aria-live="polite">Configura una simulación para comenzar.</p><p id="counts"></p><p id="current"></p><p><span id="elapsed-label">Tiempo transcurrido</span>: <span id="elapsed">—</span> · Tiempo restante estimado: <span id="eta">—</span></p><p>Partidas por minuto: <span id="games-rate">—</span> · Turnos por minuto: <span id="turns-rate">—</span></p><p id="timing-note" hidden></p></section>
+  <p>Con confianza del 95 %, los márgenes nominales ±17,9 / 10 / 5 / 1 puntos porcentuales requieren 30 / 97 / 385 / 9604 intentos por configuración inicial. Los 25 cruces ordenados suman 25 veces ese número; dos bots distintos requieren el doble y un espejo, una vez. Los intervalos reales dependen de las partidas completadas. Una partida fallida consume un intento; no se repite.</p>
+  <section aria-labelledby="results-title"><h2 id="results-title">Resumen de enfrentamientos</h2>
+    <p>El bot de la fila comienza y el de la columna responde. Cada celda muestra las victorias de quien comienza sobre sus partidas completadas, incluso en enfrentamientos espejo.</p>
+    <p>IC 95 %: intervalo de Wilson por celda, calculado con las partidas completadas. No es un intervalo para la diferencia entre celdas que comparten semillas.</p>
+    <div class="scroll" id="matrix"></div>
+    <div class="filters"><label>Enfrentamiento<select id="pair" class="select"></select></label><label id="view-filter">Vista<select id="starts" class="select"><option value="">Ambas</option><option value="yes">Comienza A</option><option value="no">Comienza B</option></select></label></div>
+    <details id="position-filter"><summary>Filtros avanzados de posición</summary><p>Comenzar depende de los dados. Sur y norte son las posiciones del tablero y no determinan quién empieza. La posición filtra al bot A.</p><label>Posición de A <select id="side" class="select"><option value="">Ambas</option><option value="0">Sur</option><option value="1">Norte</option></select></label></details>
+    <div id="results"></div>
+    <details><summary>Tabla exacta de medidas y rachas</summary><div id="exact"></div></details>
+  </section>
+  <section><h2>Partidas incompletas</h2><div id="failures"><p>No hay partidas incompletas.</p></div></section>
+  <details><summary>Cómo interpretar los resultados</summary><p>Las distribuciones usan solo partidas completadas. La desviación estándar es poblacional; los cuartiles se interpolan linealmente en (n − 1) × p y el IQR es Q3 − Q1. Una muestra vacía no tiene estimación y cada tabla muestra su denominador.</p><p>Las criaturas destruidas son criaturas propias que salieron del tablero. Las rachas siguen el orden programado y se interrumpen ante una partida incompleta, que no cuenta como victoria ni derrota. En las distribuciones de rachas, n cuenta rachas observadas, su longitud se mide en partidas y la racha actual se incluye una vez. La posición no determina quién comienza: la iniciativa se decide con dados.</p><p>Las semillas emparejadas están correlacionadas y no prueban diferencias pequeñas de habilidad. Las partidas fallidas, limitadas y canceladas no son victorias ni derrotas. La última tanda se guarda en este navegador.</p></details>
+</main><script type="module" src="/src/lab.ts"></script>
+</body></html>

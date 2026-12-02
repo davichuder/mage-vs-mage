@@ -1,6 +1,13 @@
+import { MYTHIC_CREATURES } from './mythic-creatures.ts';
+import { EQUIPMENT } from './equipment.ts';
+import { TRIO_SPELLS } from './spell-trios.ts';
+
 export type Family = 'body' | 'mind' | 'hybrid';
 export type AttackType = 'physical' | 'mental';
-export type CardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
+export type LegacyCardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
+export type CardId = LegacyCardId | `N${number}` | `E${number}` | `S${number}`;
+
+type PactReward = ReadonlyArray<readonly ['health' | 'sanity' | 'matter' | 'focus', number]>;
 
 export interface CardDefinition {
   id: CardId;
@@ -14,6 +21,14 @@ export interface CardDefinition {
   res?: number;
   mov?: 1 | 2 | 'astral';
   attack?: AttackType;
+  attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
+  healing?: { bar: 'health' | 'sanity' | 'lower'; amount: number };
+  spellEffect?: 'draw' | 'draw-grave' | 'steal' | 'disarm' | 'usurp' | 'swap-gear' | 'forge' | 'fracture' | 'ward' | 'lower-res' | 'raise-res' | 'mirror' | 'damage-unit' | 'relay' | 'recast' | 'bounce-enemy' | 'bounce-ally' | 'swap-control' | 'reorder-deck' | 'peek-hand' | 'peek-mixed';
+  opponentLoss?: Array<['health' | 'sanity' | 'matter' | 'focus', number]>;
+  pact?: { gift: CardDefinition['kind']; rewards: readonly [PactReward, PactReward] };
+  weaken?: 'base' | 'physical' | 'mental' | 'move';
+  recallKind?: CardDefinition['kind'];
+  statusSpell?: { apply: 'push' | 'bleed' | 'vertigo' } | { remove: 'bleed' | 'vertigo' | 'delirium' };
   text: string;
 }
 
@@ -27,14 +42,31 @@ export const CARDS: Record<CardId, CardDefinition> = {
   M03: { id: 'M03', name: 'Lucidez', family: 'mind', kind: 'spell', matter: 0, focus: 2, copies: 3, text: 'Tu Mago recupera 3 de Cordura, hasta un máximo de 20. Necesita una casilla libre de Retaguardia.' },
   M04: { id: 'M04', name: 'Reminiscencia', family: 'mind', kind: 'spell', matter: 0, focus: 2, copies: 3, text: 'Devuelve a tu mano una criatura de Mente de tu cementerio. Necesita una casilla libre de Retaguardia.' },
   H01: { id: 'H01', name: 'Psíquico', family: 'hybrid', kind: 'creature', matter: 3, focus: 1, copies: 2, atk: 2, res: 3, mov: 'astral', attack: 'mental', text: 'Enlace: puede invocarse en tu Vanguardia o la enemiga. No actúa ese turno. Desplazamiento Astral. Reencarnación.' },
-  H02: { id: 'H02', name: 'Equipamiento Fantasmal', family: 'hybrid', kind: 'equipment', matter: 1, focus: 2, copies: 2, text: 'El portador elige ataque físico o mental antes de tirar. No cambia alcance ni bloqueos. Máximo uno por criatura. Reencarnación.' },
+  H02: { id: 'H02', name: 'Equipamiento Fantasmal', family: 'hybrid', kind: 'equipment', matter: 1, focus: 2, copies: 2, text: 'El portador elige ataque físico o mental antes de tirar. No cambia alcance ni bloqueos. Máximo uno por familia por criatura. Reencarnación.' },
   H03: { id: 'H03', name: 'Proyección', family: 'hybrid', kind: 'spell', matter: 2, focus: 2, copies: 2, text: 'Hace 2 de daño a una criatura enemiga de cualquier Vanguardia y 2 a la Cordura de su Mago. Simultáneo, sin dado. El daño vinculado ignora bloqueos.' },
 };
 
+export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
+  ...CARDS,
+  ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E20', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E35', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
+  ...Object.fromEntries((['S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26', 'S27', 'S28', 'S29', 'S30', 'S31', 'S32', 'S33', 'S34', 'S35', 'S36', 'S37', 'S38', 'S39', 'S40', 'S41', 'S42', 'S43', 'S44', 'S45'] as const).map(id => [id, TRIO_SPELLS[id]])),
+  ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
+};
+
+// The reference inventory includes historical designs that are never sampled.
+export const LIVE_CARDS: CardDefinition[] = [
+  ...Object.values(EQUIPMENT), CARDS.C04, CARDS.M03, ...Object.values(TRIO_SPELLS),
+  ...MYTHIC_CREATURES,
+] as CardDefinition[];
+
 export interface CardInstance { uid: string; id: CardId }
 
-export function makeDeck(owner: number): CardInstance[] {
-  return Object.values(CARDS).flatMap(card =>
-    Array.from({ length: card.copies }, (_, copy) => ({ uid: `${owner}-${card.id}-${copy}`, id: card.id })),
-  );
+export function makeDeck(owner: number, recipe: readonly CardId[] = Object.values(CARDS).flatMap(card => Array<CardId>(card.copies).fill(card.id))): CardInstance[] {
+  const counts: Partial<Record<CardId, number>> = {};
+  return recipe.map(id => {
+    if (!Object.hasOwn(PLAYABLE_CARD_BY_ID, id)) throw new Error(`Unsupported card: ${id}`);
+    const copy = counts[id] ?? 0;
+    counts[id] = copy + 1;
+    return { uid: `${owner}-${id}-${copy}`, id };
+  });
 }

@@ -1,0 +1,282 @@
+import './lab.css';
+import { BOT_DIFFICULTIES } from './game/bots.ts';
+import type { BotDifficulty } from './game/bots.ts';
+import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
+import type { BatchConfig, MatchRecord } from './game/simulation.ts';
+import type { Distribution } from './game/statistics.ts';
+import { starterResults, observations, orientPair, pooledObservations, pooledGames, renderTopCards } from './game/lab-data.ts';
+import { createCharts } from './game/lab-charts.ts';
+import { describe, wilson95 } from './game/statistics.ts';
+import { beginSession, receive, requestCancel } from './game/batch-session.ts';
+import type { Session } from './game/batch-session.ts';
+import { exclusiveLab, readLab, supportsLabRevision, withLabDatabase, writeLab } from './game/lab-storage.ts';
+import type { LabBatch, LabCommand, LabMessage, SavedLab } from './game/lab-storage.ts';
+
+const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const form = el<HTMLFormElement>('#setup');
+const cancel = el<HTMLButtonElement>('#cancel');
+const start = el<HTMLButtonElement>('#setup button[type="submit"]'), resume = el<HTMLButtonElement>('#resume'), clear = el<HTMLButtonElement>('#clear-results');
+const workers = form.elements.namedItem('workers') as HTMLSelectElement;
+const availableThreads = Math.max(1, navigator.hardwareConcurrency || 1);
+const automaticWorkers = Math.max(1, Math.floor(availableThreads / 2));
+workers.options[0].text = `Automático (${automaticWorkers})`;
+for (let count = 1; count <= availableThreads; count++) workers.add(new Option(String(count), String(count)));
+el('#worker-plan').textContent = `Hilos disponibles según el navegador: ${availableThreads}.`;
+const side = el<HTMLSelectElement>('#side'), starts = el<HTMLSelectElement>('#starts');
+const viewFilter = el<HTMLElement>('#view-filter'), positionFilter = el<HTMLElement>('#position-filter');
+const status = el<HTMLElement>('#status'), counts = el<HTMLElement>('#counts'), current = el<HTMLElement>('#current');
+const results = el<HTMLElement>('#results'), failures = el<HTMLElement>('#failures'), progress = el<HTMLProgressElement>('#progress');
+const charts = createCharts(results);
+let comparisonKey = '';
+const matrix = el<HTMLElement>('#matrix'), exact = el<HTMLElement>('#exact');
+const pairSelect = el<HTMLSelectElement>('#pair');
+const botA = form.elements.namedItem('botA') as HTMLSelectElement, botB = form.elements.namedItem('botB') as HTMLSelectElement;
+const size = form.elements.namedItem('size') as HTMLSelectElement;
+for (const preset of LAB_PRESETS) size.add(new Option(`±${preset.margin} pp · ${preset.gamesPerPair} intentos`, String(preset.gamesPerPair)));
+const mode = form.elements.namedItem('mode') as HTMLSelectElement;
+const syncBotSelectors = () => { botA.disabled = botB.disabled = mode.value !== 'pair'; };
+mode.addEventListener('change', syncBotSelectors);
+syncBotSelectors();
+for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.add(new Option(bot.label, bot.id));
+botB.value = 'medium';
+let session: Session = { generation: 0, total: 0, running: false, records: [] };
+let batch: LabBatch | undefined, loading = true, memoryOnly = false;
+let storedBatchId: string | undefined;
+const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
+const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
+let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+let timingTimer: ReturnType<typeof setInterval> | undefined, segmentStarted: number | undefined;
+let segmentFirstIndex = 0, timedGames = 0, timedTurns = 0;
+const elapsedLabel = el('#elapsed-label'), elapsedValue = el('#elapsed'), etaValue = el('#eta');
+const gamesRate = el('#games-rate'), turnsRate = el('#turns-rate'), timingNote = el('#timing-note');
+const label = (id: BotDifficulty) => BOT_DIFFICULTIES.find(bot => bot.id === id)?.label ?? id;
+const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+const number = (value: number | null) => value === null ? '—' : value.toLocaleString('es', { maximumFractionDigits: 2 });
+const percent = (value: number | null) => value === null ? '—' : `${number(value * 100)} %`;
+const values = (d: Distribution) => [d.count, d.min, d.max, d.mean, d.median, d.std, d.iqr].map(number).map(n => `<td>${n}</td>`).join('');
+for (const [i, [a, b]] of pairs.entries()) pairSelect.add(new Option(`A: ${label(a)} vs B: ${label(b)}`, String(i)));
+pairSelect.add(new Option('General · todos los enfrentamientos', 'general'));
+pairSelect.value = 'general';
+function selectPair(a: BotDifficulty, b: BotDifficulty) {
+  const index = orientPair(pairs, a, b);
+  pairSelect.options[index].text = `A: ${label(a)} vs B: ${label(b)}`;
+  pairSelect.value = String(index);
+}
+const metricLabels = {
+  turns: 'Turnos de partida', summoned: 'Criaturas invocadas', destroyed: 'Criaturas propias destruidas', health: 'Vida final', sanity: 'Cordura final',
+  spells: 'Hechizos lanzados', equipment: 'Armamentos jugados', scraps: 'Desguaces', discards: 'Descartes de limpieza',
+  spells10: 'Hechizos por 10 turnos propios', equipment10: 'Armamentos por 10 turnos propios', scraps10: 'Desguaces por 10 turnos propios', discards10: 'Descartes por 10 turnos propios',
+} as const;
+type Metric = keyof typeof metricLabels;
+
+function dashboard() {
+  const records = session.records;
+  matrix.innerHTML = `<table class="table table-sm matrix"><thead><tr><th>Inicia / responde</th>${BOT_DIFFICULTIES.map(bot => `<th>${escape(bot.label)}</th>`).join('')}</tr></thead><tbody>${BOT_DIFFICULTIES.map(a => `<tr><th>${escape(a.label)}</th>${BOT_DIFFICULTIES.map(b => {
+    const cell = starterResults(records, a.id, b.id, {}), index = pairIndex(a.id, b.id);
+    const interval = wilson95(cell.wins, cell.count);
+    return `<td><button type="button" data-pair="${index}" data-a="${a.id}" data-b="${b.id}">${cell.count ? percent(cell.wins / cell.count) : '—'} <small>(${cell.wins}/${cell.count})</small>${interval ? `<small>IC: ${interval.map(percent).join('–')}</small>` : ''}</button></td>`;
+  }).join('')}</tr>`).join('')}</tbody></table>`;
+  const [a, b] = pairs[Number(pairSelect.value)] ?? pairs[0];
+  const general = pairSelect.value === 'general';
+  viewFilter.hidden = positionFilter.hidden = general;
+  if (general) { starts.value = ''; side.value = ''; }
+  const position = side.value ? Number(side.value) as 0 | 1 : undefined;
+  const beginning = starts.value ? starts.value === 'yes' : undefined;
+  const mirror = a === b;
+  const filterA = { opponent: b, ...(position !== undefined ? { side: position } : {}), ...(beginning !== undefined ? { starts: beginning } : {}) };
+  const filterB = { opponent: a, ...(position !== undefined ? { side: (1 - position) as 0 | 1 } : {}), ...(beginning !== undefined ? { starts: !beginning } : {}) };
+  const summaryA = summarizeBot(records, a, filterA), summaryB = summarizeBot(records, b, filterB);
+  const first = summarizeBot(records, a, { opponent: b, ...(position !== undefined ? { side: position } : {}), starts: true });
+  const second = summarizeBot(records, a, { opponent: b, ...(position !== undefined ? { side: position } : {}), starts: false });
+  const splitMirrorStarts = mirror && beginning === undefined && position === undefined;
+  const chartA = splitMirrorStarts ? { ...filterA, starts: true } : filterA;
+  const chartB = splitMirrorStarts ? { ...filterB, starts: false } : filterB;
+  const obsA = general ? pooledObservations(records, {}) : observations(records, a, b, chartA), obsB = general ? [] : observations(records, b, a, chartB);
+  const games = general ? pooledGames(obsA) : [];
+  const nameA = mirror ? `${label(a)} (comienza)` : label(a), nameB = mirror ? `${label(b)} (responde)` : label(b);
+  const names = general ? ['General'] : mirror && beginning !== undefined ? [`${label(a)} (${beginning ? 'comienza' : 'responde'})`, `${label(b)} (${beginning ? 'responde' : 'comienza'})`]
+    : mirror && position !== undefined ? [`${label(a)} (${position === 0 ? 'sur' : 'norte'})`, `${label(b)} (${position === 0 ? 'norte' : 'sur'})`] : [nameA, nameB];
+  const sample = (items: typeof obsA, metric: Metric) => items.flatMap(({ snapshot, player }) => {
+    if (metric === 'turns') return [snapshot.turns];
+    if (metric === 'summoned' || metric === 'destroyed' || metric === 'health' || metric === 'sanity') return [player[metric]];
+    const key = metric.replace(/10$/, '') as 'spells' | 'equipment' | 'scraps' | 'discards';
+    if (!player.cardActions || (metric.endsWith('10') && !player.turns)) return [];
+    return [player.cardActions[key] * (metric.endsWith('10') ? 10 / player.turns : 1)];
+  });
+  const cumulative = (items: typeof obsA) => { let wins = 0; return items.map((item, i) => (wins += Number(item.won)) / (i + 1)); };
+  const metrics = Object.keys(metricLabels) as Metric[];
+  const initiative = games.map(item => ({ ...item, won: item.snapshot.winner === item.snapshot.first }));
+  const scoreText = general ? `${games.length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida.`
+    : `Vista filtrada: ${label(a)} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${label(b)} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}).`;
+  const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning, position]);
+  if (comparisonKey !== nextKey) {
+    const expanded = new Set([...results.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.dataset.distribution));
+    charts.clear();
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p data-initiative></p>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><details data-distribution="${metric}" ${expanded.has(metric) ? 'open' : ''}><summary>Distribución y cuartiles</summary><p>◆ media · línea: mediana</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-chart" data-chart="${metric}-histogram"></div></details></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    comparisonKey = nextKey;
+  }
+  results.querySelector('[data-score]')!.textContent = `${scoreText} Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.`;
+  if (!general) results.querySelector('[data-initiative]')!.textContent = `${label(a)}: al comenzar ${first.wins}/${first.completed} (${percent(first.winRate)}); al responder ${second.wins}/${second.completed} (${percent(second.winRate)}), con la posición seleccionada.`;
+  const summaries = general ? [summarizeBot(records, undefined)] : [summaryA, summaryB];
+  summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = renderTopCards(summary.cardActions.top); });
+  charts.update('trend', 'line', cumulative(general ? initiative : obsA), cumulative(obsB), names, 'Victorias acumuladas');
+  for (const metric of metrics) {
+    const aValues = sample(general && metric === 'turns' ? games : obsA, metric), bValues = sample(obsB, metric);
+    const distributions = (general ? [aValues] : [aValues, bValues]).map(describe);
+    results.querySelector(`[data-summary="${metric}"]`)!.textContent = distributions.map((d, i) => `${general ? '' : i ? 'B: ' : 'A: '}n=${d.count}, media ${number(d.mean)}, mediana ${number(d.median)}, IQR ${number(d.iqr)}, desv. est. ${number(d.std)}`).join(' · ');
+    charts.update(metric, 'mean', aValues, bValues, names, metricLabels[metric]);
+    charts.update(`${metric}-box`, 'box', aValues, bValues, names, metricLabels[metric]);
+    charts.update(`${metric}-histogram`, 'histogram', aValues, bValues, names, metricLabels[metric]);
+  }
+  const rows = (s: typeof summaryA): [string, Distribution][] => [
+    ['Turnos', s.turns], ['Criaturas invocadas', s.summoned], ['Criaturas propias destruidas', s.destroyed], ['Vida final', s.health], ['Cordura final', s.sanity], ['Rachas de victorias', s.winStreaks], ['Rachas de derrotas', s.lossStreaks],
+    ...(['spells', 'equipment', 'scraps', 'discards'] as const).flatMap(key => [[metricLabels[key], s.cardActions[key]], [metricLabels[`${key}10`], s.cardActions.per10Turns[key]]] as [string, Distribution][]),
+  ];
+  const exactSummaries = splitMirrorStarts ? [first, second] : [summaryA, summaryB];
+  exact.innerHTML = general ? `<h4>General</h4><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${metrics.map(metric => `<tr><th>${metricLabels[metric]}</th>${values(describe(sample(metric === 'turns' ? games : obsA, metric)))}</tr>`).join('')}</tbody></table></div>` : exactSummaries.map((s, i) => `<h4>${escape(names[i])}</h4><p>Victorias ${s.wins}/${s.completed}; racha máxima ${s.maxWinStreak} victorias, ${s.maxLossStreak} derrotas; racha actual ${s.currentStreak.count} ${s.currentStreak.kind === 'win' ? 'victorias' : s.currentStreak.kind === 'loss' ? 'derrotas' : 'sin racha'}.</p><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${rows(s).map(([name, dist]) => `<tr><th>${name}</th>${values(dist)}</tr>`).join('')}</tbody></table></div>`).join('');
+}
+
+function render() {
+  const records = session.records;
+  const count = (kind: string) => records.filter(record => record.status === kind).length;
+  progress.max = session.total || 1; progress.value = records.length;
+  counts.textContent = `Configuradas: ${session.total} · Procesadas: ${records.length} · Completadas: ${count('completed')} · Fallidas: ${count('failed')} · Limitadas: ${count('limited')} · Canceladas: ${count('cancelled')}`;
+  const incompatible = !!batch && !supportsLabRevision(batch.revision);
+  status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida${memoryOnly ? ' (sin guardar)' : ''}: ${session.problem}` : session.cancelling ? `Cancelando simulación; conservando resultados procesados${memoryOnly ? ' sin guardar' : ''}.` : session.running ? memoryOnly ? 'Simulación en curso (sin guardar). Se perderá al recargar.' : 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : memoryOnly ? 'Resultados sin guardar. Se perderán al recargar y no se pueden reanudar.' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
+  current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed}${session.snapshot ? ` · turno ${session.snapshot.turns}, acciones ${session.snapshot.actions}` : ''}` : '';
+  cancel.disabled = !session.running || !!session.cancelling;
+  start.disabled = loading || !!worker || incompatible;
+  workers.disabled = loading || !!worker || incompatible;
+  clear.disabled = loading || !!worker || !batch || memoryOnly;
+  resume.hidden = session.running || batch?.state !== 'pending' || incompatible || memoryOnly;
+  resume.disabled = loading || !!worker || incompatible;
+  failures.innerHTML = records.filter(r => r.status !== 'completed').map(r => `<li>Partida ${r.index + 1}: ${escape(label(r.bots[0]))} (sur) vs ${escape(label(r.bots[1]))} (norte), semilla ${r.seed} · ${r.status === 'failed' ? 'Fallida' : r.status === 'limited' ? 'Limitada' : 'Cancelada'}${r.error ? `: ${escape(r.error)}` : ''}${r.snapshot ? ` · turno ${r.snapshot.turns}, acciones ${r.snapshot.actions}, vida ${r.snapshot.players.map(p => p.health).join(' / ')}, cordura ${r.snapshot.players.map(p => p.sanity).join(' / ')}` : ' · sin estado disponible'}</li>`).join('');
+  failures.innerHTML = failures.innerHTML ? `<ul>${failures.innerHTML}</ul>` : '<p>No hay partidas incompletas.</p>';
+  renderTiming();
+  try { dashboard(); }
+  catch (error) {
+    if (!incompatible) throw error;
+    matrix.textContent = ''; exact.textContent = '';
+    results.textContent = `Resultados guardados: ${records.map(record => `${record.index + 1}: ${record.bots.join(' / ')}, semilla ${record.seed}, ${record.status}`).join('; ')}`;
+  }
+}
+function duration(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  if (!seconds) return ms ? '< 1 s' : '0 s';
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  return [hours ? `${hours} h` : '', hours || minutes ? `${minutes} min` : '', `${seconds % 60} s`].filter(Boolean).join(' ');
+}
+function renderTiming() {
+  const timing = batch?.timing;
+  const runningMs = segmentStarted === undefined ? 0 : performance.now() - segmentStarted;
+  const elapsed = timing ? timing.elapsedMs + runningMs : null;
+  const measured = elapsed !== null && elapsed > 0 && timedGames > 0;
+  const attempts = session.records.length - segmentFirstIndex, remaining = session.total - session.records.length;
+  elapsedLabel.textContent = batch?.state === 'finished' && !timing?.firstIndex ? 'Duración total' : 'Tiempo transcurrido';
+  elapsedValue.textContent = elapsed === null ? '—' : duration(elapsed);
+  etaValue.textContent = session.running && !session.cancelling && remaining > 0 ? attempts > 0 && runningMs > 0 ? `≈ ${duration(runningMs * remaining / attempts)}` : 'Calculando…' : '—';
+  gamesRate.textContent = measured ? number(timedGames * 60000 / elapsed) : '—';
+  turnsRate.textContent = measured ? number(timedTurns * 60000 / elapsed) : '—';
+  timingNote.textContent = timing?.firstIndex ? `Medición desde la partida ${timing.firstIndex + 1}.` : 'Esta tanda se guardó sin datos de tiempo.';
+  timingNote.hidden = !batch || (timing !== undefined && timing.firstIndex === 0);
+}
+function countTimed(record: MatchRecord) {
+  if (batch?.timing && record.index >= batch.timing.firstIndex && record.status === 'completed' && record.snapshot) { timedGames++; timedTurns += record.snapshot.turns; }
+}
+function restore(saved?: SavedLab, running = false, volatile = false) {
+  memoryOnly = volatile;
+  if (!volatile) storedBatchId = saved?.batch.id;
+  batch = saved?.batch;
+  session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
+  timedGames = timedTurns = 0;
+  for (const record of session.records) countTimed(record);
+  if (batch) {
+    (form.elements.namedItem('seed') as HTMLInputElement).value = String(batch.config.seed);
+    const size = form.elements.namedItem('size') as HTMLSelectElement;
+    if ([...size.options].some(option => Number(option.value) === batch!.config.gamesPerPair)) size.value = String(batch.config.gamesPerPair);
+    if (batch.config.bots && batch.config.bots.every(bot => BOT_DIFFICULTIES.some(item => item.id === bot))) {
+      mode.value = 'pair'; [botA.value, botB.value] = batch.config.bots; selectPair(...batch.config.bots);
+    } else { mode.value = 'all'; pairSelect.value = 'general'; }
+    syncBotSelectors();
+  }
+}
+async function restoreFromDisk(problem?: string) {
+  loading = true;
+  try { restore(await withLabDatabase(readLab)); session.problem = problem; }
+  catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo consultar el avance guardado.'; }
+  finally { loading = false; render(); }
+}
+function closeWorker() {
+  if (timer) clearTimeout(timer);
+  if (timingTimer) clearInterval(timingTimer);
+  timingTimer = segmentStarted = undefined;
+  worker?.terminate(); worker = undefined;
+}
+function stop(reason: string) {
+  closeWorker(); session = { ...session, running: false, cancelling: false, current: undefined, snapshot: undefined };
+  if (memoryOnly) { session.problem = reason; render(); } else void restoreFromDisk(reason);
+}
+function armTimeout(instance: Worker) {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => { if (worker === instance) stop('El proceso dejó de responder.'); }, 120000);
+}
+function run(command: LabCommand) {
+  if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
+  try {
+    const instance = new Worker(new URL('./game/simulation.worker.ts', import.meta.url), { type: 'module' });
+    worker = instance; session.problem = undefined;
+    instance.onmessage = ({ data }: MessageEvent<LabMessage>) => {
+      if (worker !== instance) return;
+      if (data.type === 'error') { stop(data.error); return; }
+      if (data.type === 'ready') {
+        restore(data.saved, true, data.memoryOnly); segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
+        timingTimer = setInterval(renderTiming, 1000); armTimeout(instance); render(); return;
+      }
+      if (data.type === 'result') countTimed(data.record);
+      session = receive(session, session.generation, data);
+      if (data.type === 'done') { batch = { ...batch!, state: data.state, timing: data.timing }; closeWorker(); scheduleRender(true); }
+      else { armTimeout(instance); if (data.type === 'progress') current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed} · turno ${data.snapshot.turns}, acciones ${data.snapshot.actions}` : ''; else scheduleRender(false); }
+    };
+    instance.onerror = event => { if (worker === instance) stop(`Error del proceso: ${event.message}`); };
+    instance.onmessageerror = () => { if (worker === instance) stop('No se pudo leer la respuesta del proceso.'); };
+    armTimeout(instance); instance.postMessage({ ...command, workers: Number(workers.value || automaticWorkers) } satisfies LabCommand); render();
+  } catch (error) { stop(error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'); }
+}
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
+  const data = new FormData(form);
+  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as BatchConfig['gamesPerPair'], seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+  try { batchAttempts(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
+  if (storedBatchId && !confirm('¿Iniciar otra tanda? Si el navegador permite guardar, se reemplazará la última tanda guardada.')) return;
+  run({ type: 'start', config, expected: storedBatchId });
+});
+resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
+clear.addEventListener('click', async () => {
+  if (loading || worker || !batch || !confirm('¿Borrar la última tanda guardada? Esta acción no se puede deshacer.')) return;
+  const expected = batch.id; loading = true; render();
+  try {
+    await exclusiveLab(() => withLabDatabase(async db => {
+      if ((await readLab(db))?.batch.id !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
+      await writeLab(db, { replace: true });
+    }));
+    restore(); loading = false; render();
+  } catch (error) { await restoreFromDisk(error instanceof Error ? error.message : 'No se pudieron borrar los resultados.'); }
+});
+cancel.addEventListener('click', () => {
+  if (!worker || session.cancelling) return;
+  session = requestCancel(session);
+  worker.postMessage({ type: 'cancel' });
+  render();
+});
+for (const select of [side, starts, pairSelect]) select.addEventListener('change', render);
+results.addEventListener('toggle', () => dashboard(), true);
+matrix.addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pair]'); if (button) { selectPair(button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty); render(); } });
+let pendingRender: ReturnType<typeof setTimeout> | undefined;
+function scheduleRender(immediate: boolean) {
+  if (immediate) { if (pendingRender) clearTimeout(pendingRender); pendingRender = undefined; render(); }
+  else if (!pendingRender) pendingRender = setTimeout(() => { pendingRender = undefined; render(); }, 250);
+}
+window.addEventListener('pagehide', () => charts.clear());
+window.addEventListener('pageshow', event => { if (event.persisted) { if (worker || memoryOnly) render(); else void restoreFromDisk(); } });
+void restoreFromDisk();

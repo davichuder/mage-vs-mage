@@ -36,7 +36,11 @@ export function chooseVeryHardAction(view: MediumObservation, rng: Rng): Action 
     if (game.phase === 'finished' || budget.left <= 0) return baseline;
     const reply = structuredClone(game);
     reply.active = other(view.owner); reply.phase = 'move'; reply.players[reply.active].turns++;
-    for (const unit of reply.units) { unit.moved = false; unit.attacked = false; }
+    for (const unit of reply.units) {
+      unit.moved = false; unit.attacked = false; delete unit.evadeAttempts;
+      // ponytail: synthetic opponents use normal movement rather than branching on future Teleporter rolls.
+      delete unit.astralReady;
+    }
     const moves = rank(legalActions(reply).filter(action => action.type === 'move'), reply, view).slice(0, WIDTH);
     const combat = (position: Game): number => {
       if (position.phase === 'finished' || budget.left-- <= 0) return hardBoardValue(position, view.owner);

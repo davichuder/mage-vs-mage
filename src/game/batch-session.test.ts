@@ -1,0 +1,54 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { beginSession, receive, interrupt, requestCancel } from './batch-session.ts';
+import type { MatchJob, MatchRecord } from './simulation.ts';
+import { summarizeBot } from './simulation.ts';
+
+test('session preserves results and snapshot on interruption, ignores stale messages, and restarts', () => {
+  const job: MatchJob = { index: 0, seed: 42, bots: ['easy', 'hard'] };
+  const next = { ...job, index: 1 };
+  const result: MatchRecord = { ...job, status: 'failed', error: 'bad policy' };
+  let state = beginSession(1, 30);
+  state = receive(state, 1, { type: 'started', job });
+  state = receive(state, 1, { type: 'result', record: result });
+  state = receive(state, 1, { type: 'started', job: next });
+  const player = { name: 'Bot', health: 4, sanity: 3, turns: 2, summoned: 1, destroyed: 0 };
+  const snapshot = { first: 0 as const, turns: 2, actions: 8, players: [player, player] as [typeof player, typeof player] };
+  state = receive(state, 1, { type: 'progress', snapshot });
+  state = interrupt(state, 'cancelled');
+  assert.deepEqual(state.records.map(record => record.status), ['failed', 'cancelled']);
+  assert.equal(state.records[0].error, 'bad policy');
+  assert.equal(state.records[1].seed, 42);
+  assert.deepEqual(state.records[1].snapshot, snapshot);
+  assert.equal(state.running, false);
+  assert.deepEqual(receive(state, 1, { type: 'result', record: result }), state);
+  state = beginSession(2, 30);
+  assert.deepEqual(receive(state, 1, { type: 'result', record: result }), state);
+  assert.equal(state.records.length, 0);
+  state = receive(state, 2, { type: 'started', job });
+  state = interrupt(state, 'worker error');
+  assert.equal(state.records[0].status, 'failed');
+  assert.equal(state.records[0].error, 'worker error');
+  assert.equal(state.problem, 'worker error');
+});
+
+test('cancelling drains queued completed results before terminal acknowledgement', () => {
+  const job: MatchJob = { index: 0, seed: 11, bots: ['easy', 'hard'] };
+  const player = { name: 'Bot', health: 4, sanity: 3, turns: 2, summoned: 1, destroyed: 0 };
+  const snapshot = { first: 0 as const, winner: 0 as const, turns: 2, actions: 8, players: [player, player] as [typeof player, typeof player] };
+  const record: MatchRecord = { ...job, status: 'completed', snapshot };
+  let state = receive(beginSession(1, 30), 1, { type: 'started', job });
+  state = requestCancel(state);
+  assert.equal(state.running, true);
+  assert.equal(state.cancelling, true);
+  state = receive(state, 1, { type: 'result', record });
+  state = receive(state, 1, { type: 'done' });
+  assert.equal(state.running, false);
+  assert.deepEqual(state.records, [record]);
+  assert.equal(summarizeBot(state.records, 'easy').wins, 1);
+  assert.equal(summarizeBot(state.records, 'easy').health.mean, 4);
+  assert.deepEqual(receive(state, 1, { type: 'result', record }), state);
+  state = beginSession(2, 30);
+  assert.deepEqual(receive(state, 1, { type: 'result', record }), state);
+  assert.equal(state.records.length, 0);
+});

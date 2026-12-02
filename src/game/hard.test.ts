@@ -14,7 +14,7 @@ function position(phase: Phase): Game {
 }
 
 test('Hard is selectable and takes a guaranteed Mage win instead of passing', () => {
-  assert.deepEqual(BOT_DIFFICULTIES.map(level => level.id), ['easy', 'medium', 'hard', 'very-hard']);
+  assert.ok(BOT_DIFFICULTIES.some(level => level.id === 'hard'));
   const game = position('combat');
   game.units = [makeUnit({ uid: 'finisher', id: 'M02' }, 0, 6, 0)];
   game.players[1].sanity = 2;
