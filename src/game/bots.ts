@@ -86,7 +86,7 @@ export function mediumObservation(game: Game): MediumObservation {
       ...(unit.weakenUntil ? { weakenUntil: Object.fromEntries((['base', 'move', 'physical', 'mental'] as const).flatMap(key => typeof unit.weakenUntil?.[key] === 'number' ? [[key, unit.weakenUntil[key]]] : [])) } : {}),
       ...publicMovementTimers(unit.printed),
     })),
-    pending: pending ? pending.kind === 'recover'
+    pending: pending ? pending.kind === 'insight' ? { kind: pending.kind } : pending.kind === 'recover'
       ? { kind: pending.kind, cards: pending.cards.map(knownCard) }
       : pending.kind === 'reincarnate'
       ? { kind: pending.kind, card: knownCard(pending.card) }

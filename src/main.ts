@@ -8,7 +8,7 @@ import type { AttackType } from './game/cards.ts';
 import type { CardDefinition } from './game/catalog.ts';
 import { createGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
-import { automaticAction, privateHandOwner, nextViewer } from './game/session.ts';
+import { automaticAction, privateHandOwner, privateInsight, nextViewer } from './game/session.ts';
 import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
 import { createMatchStats, matchSnapshot } from './game/statistics.ts';
@@ -307,6 +307,13 @@ function commandPanel(): string {
     content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><p>Turnos: ${result.turns} · Comenzó: ${escape(result.players[result.first].name)}</p>${result.players.map(player => `<section><h3>${escape(player.name)}</h3><p>Vida: ${player.health} · Cordura: ${player.sanity}<br>Invocadas: ${player.summoned} · Criaturas propias destruidas: ${player.destroyed}</p></section>`).join('')}<button class="btn btn-primary" data-restart>Nueva partida</button><button class="btn btn-ghost mt-2" data-exit>Salir</button></div>`;
   } else if (busy) {
     content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label>Velocidad <select class="select" data-spectator-speed><option value="1200" ${spectatorDelay === 1200 ? 'selected' : ''}>Lenta</option><option value="500" ${spectatorDelay === 500 ? 'selected' : ''}>Normal</option><option value="50" ${spectatorDelay === 50 ? 'selected' : ''}>Rápida</option></select></label></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
+  } else if (state.pending?.kind === 'insight') {
+    const insight = privateInsight(state, viewer);
+    if (insight) {
+      const deck = insight.deck.map(card => CARD_BY_ID[card.id].name);
+      const hand = insight.hand.map(card => CARD_BY_ID[card.id].name);
+      content = `<h2>Visión privada</h2>${deck.length ? `<p>Próximas cartas de tu mazo: ${escape(deck.join(' · '))}.</p>` : ''}${hand.length ? `<p>Mano rival: ${escape(hand.join(' · '))}.</p>` : ''}${insight.reorder && deck.length > 1 ? '<p>Elige el orden, de la primera carta a la última.</p>' : ''}${actions.map(action => actionButton(action, action.choice ? Array.from(action.choice, index => deck[Number(index)]).join(' → ') : 'Cerrar visión')).join('')}`;
+    }
   } else if (state.pending?.kind === 'opportunity') {
     content = `<h2>Golpe de oportunidad</h2><p>${escape(player.name)}, elige quién intenta detener el movimiento. Impacta con 3–6 y causa 1 de daño.</p>${actions.map(action => actionButton(action, describeAction(action))).join('')}`;
   } else if (state.pending?.kind === 'effect') {
@@ -383,7 +390,7 @@ function turnPanel(): string {
   const state = game!;
   const owner = decisionOwner(state);
   const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete y después finaliza el turno.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
-  const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
+  const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : state.pending.kind === 'insight' ? 'Resuelve la visión privada para continuar.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
   const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
   const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard'] as const;
   return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;

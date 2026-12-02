@@ -18,6 +18,11 @@ export function privateHandOwner(game: Game, viewer: Owner | undefined): Owner |
   return viewer === decisionOwner(game) ? viewer : undefined;
 }
 
+export function privateInsight(game: Game, viewer: Owner | undefined) {
+  const pending = game.pending;
+  return pending?.kind === 'insight' && privateHandOwner(game, viewer) === pending.owner ? pending : undefined;
+}
+
 export function nextViewer(game: Game, viewer: Owner | undefined): Owner | undefined {
   if (game.mode === 'bot') return 0;
   return viewer === decisionOwner(game) ? viewer : undefined;

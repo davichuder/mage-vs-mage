@@ -49,6 +49,7 @@ export interface Unit {
 }
 
 export type Pending =
+  | { kind: 'insight'; owner: Owner; hand: CardInstance[]; deck: CardInstance[]; reorder: boolean }
   | { kind: 'opportunity'; owner: Owner; target: string; cell: number }
   | { kind: 'effect'; owner: Owner; target: string; attackType: AttackType; printedEffect?: Effect; attacker?: string }
   | { kind: 'recover'; owner: Owner; cards: CardInstance[] }
@@ -73,7 +74,7 @@ export interface Game {
 }
 
 export interface Action {
-  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'recover' | 'discard';
+  type: 'recharge' | 'end' | 'play' | 'scrap' | 'move' | 'attack' | 'effect' | 'opportunity' | 'reincarnate' | 'recover' | 'discard' | 'resolve-insight';
   choice?: string;
   card?: string;
   unit?: string;
@@ -349,7 +350,9 @@ function playActions(game: Game, freeSpell?: CardInstance, sources = freeCells(g
           }
         } else if (card.recallKind) {
           actions.push(...player.grave.filter(c => CARDS[c.id].kind === card.recallKind).map(c => ({ type: 'play' as const, card: instance.uid, source, target: c.uid })));
-        } else if ((card.spellEffect === 'draw' && !player.deck.length) || (card.spellEffect === 'draw-grave' && !player.grave.length) || (card.spellEffect === 'steal' && !game.players[other(owner)].hand.length)) {
+        } else if ((card.spellEffect === 'draw' && !player.deck.length) || (card.spellEffect === 'draw-grave' && !player.grave.length) || (card.spellEffect === 'steal' && !game.players[other(owner)].hand.length) ||
+          (card.spellEffect === 'reorder-deck' && !player.deck.length) || (card.spellEffect === 'peek-hand' && !game.players[other(owner)].hand.length) ||
+          (card.spellEffect === 'peek-mixed' && !player.deck.length && !game.players[other(owner)].hand.length)) {
           continue;
         } else if (card.id === 'H03') {
           actions.push(...game.units.filter(unit => unit.owner !== owner && [1, 2].includes(row(unit.cell))).map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
@@ -387,6 +390,11 @@ export function legalActions(game: Game): Action[] {
   }
   if (pending?.kind === 'effect') return effectChoices(game, pending).map(effect => ({ type: 'effect', effect }));
   if (pending?.kind === 'recover') return pending.cards.map(card => ({ type: 'recover', card: card.uid }));
+  if (pending?.kind === 'insight') {
+    if (!pending.reorder || pending.deck.length < 2) return [{ type: 'resolve-insight' }];
+    const orders = pending.deck.length === 2 ? ['01', '10'] : ['012', '021', '102', '120', '201', '210'];
+    return orders.map(choice => ({ type: 'resolve-insight', choice }));
+  }
   if (pending?.kind === 'reincarnate') {
     const player = game.players[pending.owner];
     return [{ type: 'reincarnate', choice: 'no' }, ...(player.matter >= 1 && player.focus >= 1 ? [{ type: 'reincarnate' as const, choice: 'yes' }] : [])];
@@ -718,6 +726,14 @@ function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): v
       const hand = game.players[other(game.active)].hand;
       player.hand.push(...hand.splice(randomIndex(hand.length, rng), 1));
     }
+    if (card.spellEffect === 'reorder-deck' || card.spellEffect === 'peek-hand' || card.spellEffect === 'peek-mixed') {
+      const reorder = card.spellEffect === 'reorder-deck';
+      const mixed = card.spellEffect === 'peek-mixed';
+      const pool = [...game.players[other(game.active)].hand];
+      const count = Math.min(pool.length, reorder ? 0 : mixed ? 2 : 4);
+      const hand = Array.from({ length: count }, () => pool.splice(randomIndex(pool.length, rng), 1)[0]);
+      game.pending = { kind: 'insight', owner: game.active, reorder, hand, deck: player.deck.slice(0, reorder ? 3 : mixed ? 1 : 0) };
+    }
     if (card.pact) {
       const gift = player.hand.findIndex(c => c.uid === action.target);
       game.players[other(game.active)].hand.push(...player.hand.splice(gift, 1));
@@ -966,6 +982,14 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
     }
     case 'attack': attack(next, action, rng); break;
     case 'effect': applyEffect(next, action.effect!, rng); break;
+    case 'resolve-insight': {
+      if (action.choice) {
+        const pending = next.pending as Extract<Pending, { kind: 'insight' }>;
+        next.players[pending.owner].deck.splice(0, pending.deck.length, ...Array.from(action.choice, index => pending.deck[Number(index)]));
+      }
+      next.pending = undefined;
+      break;
+    }
     case 'recover': {
       const pending = next.pending as Extract<Pending, { kind: 'recover' }>;
       const card = pending.cards.find(item => item.uid === action.card)!;
