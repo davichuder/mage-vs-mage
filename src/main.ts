@@ -441,7 +441,7 @@ function start(mode: Game['mode']): void {
   const playerNames: [string, string] = spectator ? spectatorBots.map((id, owner) => `Bot ${owner === 0 ? 'Sur' : 'Norte'} · ${BOT_DIFFICULTIES.find(level => level.id === id)!.label}`) as [string, string] : game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
   cancelTimers();
   document.querySelector('#reference-dialog')?.remove();
-  game = createGame(mode, Math.random, playerNames);
+  game = createGame(mode, Math.random, playerNames, undefined, true);
   stats = createMatchStats(game);
   spectatorPaused = false; spectatorStep = false;
   viewer = mode === 'bot' ? 0 : undefined;
@@ -622,7 +622,7 @@ function dialog(title: string, contents: string): void {
 }
 
 function showRules(): void {
-  dialog('Reglas del duelo', `<p>Reglamento v04 · ambos empiezan con 5 cartas y roban 1 al inicio de su propio turno. La iniciativa compara los dados de ambos; un empate repite la tirada.</p>
+  dialog('Reglas del duelo', `<p>Ambos empiezan con 5 cartas y roban 1 al inicio de su propio turno. La iniciativa compara los dados de ambos; un empate repite la tirada. Quien juega segundo recibe automáticamente +1 de Materia o Foco según las criaturas que pueda pagar con una recarga normal; un empate exacto se sortea. La recarga y el robo habituales no cambian.</p>
     <h3>Un turno, seis etapas</h3><ol><li>Recarga: +2 Materia, +2 Foco o +1 de cada uno.</li><li>Desguazar: puedes exiliar una criatura de Cuerpo del cementerio por 1 Materia.</li><li>Despliegue: criaturas en tu Vanguardia, hechizos inmediatos desde Retaguardia libre y equipo.</li><li>Maniobra: un movimiento por criatura. Recién invocadas esperan salvo Carga.</li><li>Combate: un ataque por criatura.</li><li>Limpieza: recursos máximo 5 cada uno, descarta hasta tener como máximo 7 cartas y finaliza el turno.</li></ol>
     <p>Las etapas opcionales sin acciones legales avanzan automáticamente. Las elecciones obligatorias y las tiradas nunca se saltan.</p>
     <h3>Bot aleatorio</h3><p>En Despliegue elige entre pasar y cada carta jugable; después elige una variante legal. En Desguazar y Maniobra elige entre pasar y cada acción legal. En Combate elige entre pasar y cada pareja de atacante y objetivo, y después el tipo de ataque. Recalcula las opciones tras cada acción: si gasta recursos, algunas cartas pueden dejar de ser jugables.</p>
@@ -631,7 +631,7 @@ function showRules(): void {
     <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido para criaturas originales; las criaturas con efecto impreso lo activan con 4–5. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
     <p>Centro intercepta antes de tirar, solo contra criaturas; si hay varios protectores legales, prevalece la casilla menor. Chivo y Promesa transfieren solo el daño: no copian estados ni provocan otra redistribución, y el efecto del ataque conserva su objetivo original. Sin destinatario elegible, el daño se aplica normalmente. Oportunidad ignora Guardia, Chivo expiatorio, Promesa de los Caballeros y Centro de atención, pero una Oportunidad letal puede activar Falsa promesa. Los eventos se resuelven por separado y la destrucción es inmediata salvo Falsa promesa.</p>
     <h3>Movimiento y reacciones</h3><p>Solo pasos ortogonales. MOV2 puede doblar y atravesar aliados. Astral no provoca oportunidad, pero sí Hemorragia. Oportunidad: el defensor elige un enemigo habilitado; si solo hay uno se elige automáticamente. Un 3–6 causa 1 antes de moverse. Reencarnación: 1 Materia +1 Foco devuelve una Híbrida destruida a las últimas tres posiciones del mazo.</p>
-    <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento completo v04</a>`);
+    <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento histórico v04</a>`);
 }
 
 function showDeck(): void {

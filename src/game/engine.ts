@@ -157,7 +157,23 @@ export function makeUnit(card: CardInstance, owner: Owner, cell: number, bornOn:
   return { card, owner, cell, bornOn, damage: 0, resPenalty: 0, moved: false, attacked: false };
 }
 
-export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string], recipe?: readonly CardId[]): Game {
+function openingResource(hand: readonly CardInstance[], rng: Rng): 'matter' | 'focus' {
+  const creatures = hand.map(card => CARDS[card.id]).filter(card => card.kind === 'creature');
+  const rank = (matter: number, focus: number) => {
+    const payable = [[2, 0], [0, 2], [1, 1]].map(([m, f]) =>
+      creatures.filter(card => card.matter <= m + matter && card.focus <= f + focus));
+    const designs = new Set(payable.flat());
+    return [designs.size, Math.max(...payable.map(cards => cards.length)),
+      [...designs].reduce((sum, card) => sum + card.matter + card.focus, 0)];
+  };
+  const matter = rank(1, 0), focus = rank(0, 1);
+  for (const [i, score] of matter.entries()) {
+    if (score !== focus[i]) return score > focus[i] ? 'matter' : 'focus';
+  }
+  return randomIndex(2, rng) === 0 ? 'matter' : 'focus';
+}
+
+export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string], recipe?: readonly CardId[], openingBonus = false): Game {
   const makePlayer = (owner: Owner): Player => {
     const deck = shuffle(makeDeck(owner, recipe), rng);
     return {
@@ -175,6 +191,12 @@ export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNam
   } while (first === second);
   game.active = first > second ? 0 : 1;
   game.log.push({ text: `${players[game.active].name} comienza: ${Math.max(first, second)} supera a ${Math.min(first, second)}.` });
+  if (openingBonus) {
+    const responder = players[other(game.active)];
+    const resource = openingResource(responder.hand, rng);
+    responder[resource]++;
+    game.log.push({ text: `${responder.name} recibe +1 de ${resource === 'matter' ? 'Materia' : 'Foco'} por jugar en segundo lugar.` });
+  }
   beginTurn(game, rng);
   return game;
 }
