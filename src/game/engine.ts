@@ -964,7 +964,14 @@ function attack(game: Game, action: Action, rng: Rng): void {
     victim.sanity = Math.max(0, victim.sanity - mental);
   }
   if (dealt > 0 && hasEquipment(attacker, 'E28') && unitById(game, attacker.card.uid)) attacker.damage = Math.max(0, attacker.damage - 1);
-  if (dodged) { delete game.chain; checkVictory(game, rng); return; }
+  if (dodged) {
+    if (chain && gear === 'E35') {
+      chain.target = action.target!;
+      chain.visited.push(chain.target);
+    } else delete game.chain;
+    checkVictory(game, rng);
+    return;
+  }
   if (amount !== undefined) game.log.push({ text: `${amount} de daño a ${target ? CARDS[target.card.id].name : game.players[other(attacker.owner)].name}.` });
   if (checkVictory(game, rng)) return;
   if (dealt > 0 && unitById(game, attacker.card.uid)) {

@@ -72,6 +72,33 @@ test('Planner can attack each new legal target with its own ordinary roll', () =
   assert.equal(game.chain, undefined);
 });
 
+test('Planner opens on a hit and spends a dodged follow-up without cutting off new targets', () => {
+  let game = setup('E23', 'E35');
+  game.units.push(makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0));
+  const avoidedOpening = hit(game, 2);
+  assert.equal(avoidedOpening.pending, undefined);
+  assert.equal(avoidedOpening.chain, undefined);
+  assert.equal(avoidedOpening.units.find(unit => unit.card.uid === 'target')!.evadeUsed, true);
+
+  game = setup('E01', 'E35');
+  const newTarget = makeUnit({ uid: 'new', id: 'C01' }, 1, 7, 0);
+  newTarget.equipment = { uid: 'veil', id: 'E23' };
+  game.units.push(newTarget, makeUnit({ uid: 'third', id: 'C01' }, 1, 0, 0));
+  game = hit(game, 2);
+  const dodgeAction = legalActions(game).find(action => action.type === 'attack' && action.target === 'new')!;
+  assert.ok(dodgeAction);
+  let draws = 0;
+  game = applyAction(game, dodgeAction, () => { draws++; return 3.5 / 6; });
+  assert.equal(draws, 1);
+  assert.equal(game.units.find(unit => unit.card.uid === 'new')!.damage, 0);
+  assert.equal(game.units.find(unit => unit.card.uid === 'new')!.evadeUsed, true);
+  assert.deepEqual(game.pending, { kind: 'chain', owner: 0, target: 'new' });
+  assert.deepEqual(legalActions(game).filter(action => action.type === 'attack').map(action => action.target), ['third']);
+  game = applyAction(game, legalActions(game).find(action => action.type === 'attack')!, () => 1.5 / 6);
+  assert.equal(game.units.find(unit => unit.card.uid === 'third')!.damage, 2);
+  assert.equal(game.chain, undefined);
+});
+
 test('Divine Mind requires a continuation roll before selecting a target', () => {
   let game = setup('E01', 'E20');
   game = hit(game, 1);
