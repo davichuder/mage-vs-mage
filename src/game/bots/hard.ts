@@ -47,11 +47,17 @@ function project(game: Game, action: Action, face: number, base: MediumObservati
   const rng = () => (face - 0.5) / 6;
   const instance = action.type === 'play' ? game.players[game.active].hand.find(card => card.uid === action.card) : undefined;
   const card = instance && CARDS[instance.id];
-  if (instance && (card?.spellEffect === 'draw' || card?.spellEffect === 'steal')) {
+  const recast = action.recast && game.players[game.active].grave.find(item => item.uid === action.recast);
+  const effect = recast ? CARDS[recast.id].spellEffect : card?.spellEffect;
+  if (instance && card && (effect === 'draw' || effect === 'steal')) {
     // Unknown cards cannot be projected; pay the public cost without guessing identities.
     const next = structuredClone(game);
     const player = next.players[next.active];
     player.hand = player.hand.filter(item => item.uid !== instance.uid);
+    if (recast) {
+      player.grave = player.grave.filter(item => item.uid !== recast.uid);
+      player.grave.push(recast);
+    }
     player.grave.push(instance);
     player.matter -= card.matter; player.focus -= card.focus;
     return next;

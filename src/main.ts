@@ -251,9 +251,13 @@ function describeAction(action: Action): string {
     return `${CARD_BY_ID[unit.card.id].name} · ${coordinate(unit.cell)}`;
   }
   if (action.type === 'play') {
+    if (action.recast) {
+      const spell = game!.players[game!.active].grave.find(card => card.uid === action.recast)!;
+      return `${CARD_BY_ID[spell.id].name} (${spell.uid}) · ${describeAction({ ...action, card: spell.uid, recast: undefined })}`;
+    }
     if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
     const player = game!.players[game!.active];
-    const played = player.hand.find(card => card.uid === action.card);
+    const played = [...player.hand, ...player.grave].find(card => card.uid === action.card);
     const definition = played && CARD_BY_ID[played.id];
     if (definition?.spellEffect === 'swap-control') {
       const ally = unitById(game!, action.unit)!;
@@ -741,7 +745,7 @@ app.addEventListener('click', event => {
     const piece = game.units.find(unit => unit.cell === cell);
     const matches = candidates.filter(action => action.cell === cell || (piece && (action.target === piece.card.uid || (action.type === 'opportunity' && action.unit === piece.card.uid))));
     if (piece && matches.filter(action => action.type === 'attack').length > 1) { attackTarget = piece.card.uid; render(); return; }
-    if (matches.length > 1 && matches.some(action => action.choice)) { render(); return; }
+    if (matches.length > 1 && matches.some(action => action.choice || action.recast)) { render(); return; }
     const action = matches[0];
     if (action) { perform(action); return; }
     resetSelection(); selectedUnit = piece?.card.uid; render();

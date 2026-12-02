@@ -22,7 +22,7 @@ const decisionAdapters: Record<BotDifficulty, (game: Game, rng: Rng) => Action |
   hard: (game, rng) => chooseHardAction(mediumObservation(game), rng),
   'very-hard': (game, rng) => chooseVeryHardAction(mediumObservation(game), rng),
 };
-const actionFields = new Set(['type', 'choice', 'card', 'unit', 'target', 'item', 'cell', 'source', 'path', 'attackType', 'effect']);
+const actionFields = new Set(['type', 'choice', 'card', 'unit', 'target', 'item', 'recast', 'cell', 'source', 'path', 'attackType', 'effect']);
 
 export function botObservation(game: Game): BotObservation {
   return {

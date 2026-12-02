@@ -79,6 +79,7 @@ export interface Action {
   unit?: string;
   target?: string;
   item?: string;
+  recast?: string;
   cell?: number;
   source?: number;
   path?: number[];
@@ -270,20 +271,20 @@ function effectChoices(game: Game, pending: Extract<Pending, { kind: 'effect' }>
   return eligible(victim.hand.length ? ['amnesia', 'delirium'] : ['delirium']);
 }
 
-function playActions(game: Game): Action[] {
+function playActions(game: Game, freeSpell?: CardInstance, sources = freeCells(game, rear(game.active))): Action[] {
   const owner = game.active;
   const player = game.players[owner];
   const actions: Action[] = [];
-  for (const instance of player.hand) {
+  for (const instance of freeSpell ? [freeSpell] : player.hand) {
     const card = CARDS[instance.id];
-    if (player.matter < card.matter || player.focus < card.focus) continue;
+    if (!freeSpell && (player.matter < card.matter || player.focus < card.focus)) continue;
     if (card.kind === 'creature') {
       const cells = [...freeCells(game, front(owner)), ...(card.id === 'H01' ? freeCells(game, front(other(owner))) : [])];
       actions.push(...cells.map(cell => ({ type: 'play' as const, card: instance.uid, cell })));
     } else if (card.kind === 'equipment') {
       actions.push(...game.units.filter(unit => unit.owner === owner && canEquip(unit, card)).map(unit => ({ type: 'play' as const, card: instance.uid, target: unit.card.uid })));
     } else {
-      for (const source of freeCells(game, rear(owner))) {
+      for (const source of sources) {
         if (card.statusSpell) {
           const status = card.statusSpell;
           if ('remove' in status && status.remove === 'delirium') {
@@ -309,6 +310,13 @@ function playActions(game: Game): Action[] {
         } else if (card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res' || card.spellEffect === 'mirror') {
           actions.push(...game.units.filter(unit => card.spellEffect === 'lower-res' ? unit.owner !== owner && remainingRes(unit) + unit.damage > 1 : unit.owner === owner && (card.spellEffect !== 'mirror' || !unit.mirrorAttack))
             .map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+        } else if (card.spellEffect === 'recast') {
+          if (freeSpell) continue;
+          for (const recast of player.grave.filter(c => CARDS[c.id].kind === 'spell' && CARDS[c.id].spellEffect !== 'recast')) {
+            const players: Game['players'] = [...game.players];
+            players[owner] = { ...player, hand: player.hand.filter(c => c.uid !== instance.uid), grave: player.grave.filter(c => c.uid !== recast.uid) };
+            for (const nested of playActions({ ...game, players }, recast, [source])) actions.push({ ...nested, card: instance.uid, recast: recast.uid });
+          }
         } else if (card.spellEffect === 'relay') {
           for (const ally of game.units.filter(unit => unit.owner === owner)) {
             for (const replacement of player.grave.filter(c => CARDS[c.id].kind === 'creature')) {
@@ -609,20 +617,26 @@ function changeController(game: Game, unit: Unit): void {
   }
 }
 
-function play(game: Game, action: Action, rng: Rng): void {
+function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): void {
   const player = game.players[game.active];
-  const instance = player.hand.find(card => card.uid === action.card)!;
+  const instance = freeSpell ?? player.hand.find(card => card.uid === action.card)!;
   const card = CARDS[instance.id];
-  player.hand = player.hand.filter(c => c.uid !== instance.uid);
-  player.matter -= card.matter;
-  player.focus -= card.focus;
-  game.log.push({ text: `${player.name} juega ${card.name}${action.cell !== undefined ? ` en ${coordinate(action.cell)}` : action.source !== undefined ? ` desde ${coordinate(action.source)}` : ''}.` });
+  if (!freeSpell) {
+    player.hand = player.hand.filter(c => c.uid !== instance.uid);
+    player.matter -= card.matter;
+    player.focus -= card.focus;
+  }
+  game.log.push({ text: `${player.name} ${freeSpell ? 'relanza' : 'juega'} ${card.name}${action.cell !== undefined ? ` en ${coordinate(action.cell)}` : action.source !== undefined ? ` desde ${coordinate(action.source)}` : ''}.` });
   if (card.kind === 'creature') game.units.push(makeUnit(instance, game.active, action.cell!, player.turns));
   else if (card.kind === 'equipment') {
     const unit = unitById(game, action.target)!;
     equip(unit, instance);
   }
   else {
+    if (card.spellEffect === 'recast') {
+      const [recast] = player.grave.splice(player.grave.findIndex(c => c.uid === action.recast), 1);
+      play(game, action, rng, recast);
+    }
     if (card.spellEffect === 'relay' || card.spellEffect === 'bounce-ally' || card.spellEffect === 'bounce-enemy') {
       const unit = unitById(game, action.target)!;
       const leaving = [unit.card, ...equippedItems(unit)];
@@ -724,7 +738,7 @@ function play(game: Game, action: Action, rng: Rng): void {
       game.log.push({ text: 'Proyección causa 2 a la criatura y 2 a la Cordura de su Mago.' });
     }
     player.grave.push(instance);
-    checkVictory(game, rng);
+    if (!freeSpell) checkVictory(game, rng);
   }
 }
 

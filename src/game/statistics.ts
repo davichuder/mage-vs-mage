@@ -47,7 +47,8 @@ export function createMatchStats(game: Game): MatchStats {
 export function trackTransition(stats: MatchStats, before: Game, after: Game, action?: Action): void {
   const owner = decisionOwner(before);
   const played = action?.type === 'play' ? before.players[owner].hand.find(item => item.uid === action.card) : undefined;
-  const effect = played && CARDS[played.id].spellEffect;
+  const resolved = action?.recast ? before.players[owner].grave.find(item => item.uid === action.recast) : played;
+  const effect = resolved && CARDS[resolved.id].spellEffect;
   const withdrawn = effect === 'relay' || effect === 'bounce-enemy' || effect === 'bounce-ally' ? action?.target : undefined;
   const previous = new Set(before.units.map(unit => unit.card.uid));
   const current = new Set(after.units.map(unit => unit.card.uid));
