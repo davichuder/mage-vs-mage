@@ -45,21 +45,24 @@ export function createMatchStats(game: Game): MatchStats {
 
 // Observe committed transitions only, never speculative bot search states.
 export function trackTransition(stats: MatchStats, before: Game, after: Game, action?: Action): void {
+  const owner = decisionOwner(before);
+  const played = action?.type === 'play' ? before.players[owner].hand.find(item => item.uid === action.card) : undefined;
+  const effect = played && CARDS[played.id].spellEffect;
+  const withdrawn = effect === 'relay' || effect === 'bounce-enemy' || effect === 'bounce-ally' ? action?.target : undefined;
   const previous = new Set(before.units.map(unit => unit.card.uid));
   const current = new Set(after.units.map(unit => unit.card.uid));
   for (const unit of after.units) if (!previous.has(unit.card.uid)) stats.summoned[unit.owner]++;
-  for (const unit of before.units) if (!current.has(unit.card.uid)) stats.destroyed[unit.owner]++;
+  for (const unit of before.units) if (unit.card.uid !== withdrawn && !current.has(unit.card.uid)) stats.destroyed[unit.owner]++;
   if (!action) stats.actionsObserved = false;
   else {
-    const counters = stats.cardActions[decisionOwner(before)];
+    const counters = stats.cardActions[owner];
     if (action.type === 'scrap') counters.scraps++;
     if (action.type === 'discard') counters.discards++;
     if (action.type === 'play') {
-      const card = before.players[decisionOwner(before)].hand.find(item => item.uid === action.card);
-      if (card) {
-        counters.plays[card.id] = (counters.plays[card.id] ?? 0) + 1;
-        if (CARDS[card.id].kind === 'spell') counters.spells++;
-        if (CARDS[card.id].kind === 'equipment') counters.equipment++;
+      if (played) {
+        counters.plays[played.id] = (counters.plays[played.id] ?? 0) + 1;
+        if (CARDS[played.id].kind === 'spell') counters.spells++;
+        if (CARDS[played.id].kind === 'equipment') counters.equipment++;
       } else stats.actionsObserved = false;
     }
   }

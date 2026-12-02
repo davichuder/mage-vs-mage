@@ -252,12 +252,23 @@ function describeAction(action: Action): string {
   }
   if (action.type === 'play') {
     if (action.cell !== undefined) return `Invocar en ${coordinate(action.cell)}`;
+    const player = game!.players[game!.active];
+    const played = player.hand.find(card => card.uid === action.card);
+    const definition = played && CARD_BY_ID[played.id];
+    if (definition?.spellEffect === 'swap-control') {
+      const ally = unitById(game!, action.unit)!;
+      const foe = unitById(game!, action.target)!;
+      return `${CARD_BY_ID[ally.card.id].name} · ${coordinate(ally.cell)} ↔ ${CARD_BY_ID[foe.card.id].name} · ${coordinate(foe.cell)}`;
+    }
+    if (definition?.spellEffect === 'relay') {
+      const outgoing = unitById(game!, action.target)!;
+      const replacement = player.grave.find(c => c.uid === action.choice)!;
+      return `${CARD_BY_ID[outgoing.card.id].name} · ${coordinate(outgoing.cell)} → ${CARD_BY_ID[replacement.id].name} (${replacement.uid})`;
+    }
     if (action.choice) {
-      const hand = game!.players[game!.active].hand;
-      const played = hand.find(card => card.uid === action.card);
-      const pact = played && CARD_BY_ID[played.id].pact;
+      const pact = definition?.pact;
       if (pact) {
-        const gift = hand.find(card => card.uid === action.target)!;
+        const gift = player.hand.find(card => card.uid === action.target)!;
         const labels = { health: 'Vida', sanity: 'Cordura', matter: 'Materia', focus: 'Foco' };
         const reward = pact.rewards[action.choice === '1' ? 1 : 0].map(([key, amount]) => `+${amount} ${labels[key]}`).join(' y ');
         return `Entregar ${CARD_BY_ID[gift.id].name} · ${reward}`;
@@ -271,7 +282,8 @@ function describeAction(action: Action): string {
     if (action.target) {
       const unit = unitById(game!, action.target);
       const recalled = game!.players[game!.active].grave.find(c => c.uid === action.target);
-      return `${unit ? 'Elegir' : 'Recuperar'} ${unit ? CARD_BY_ID[unit.card.id].name : recalled ? CARD_BY_ID[recalled.id].name : 'objetivo'}`;
+      const bounce = definition?.spellEffect === 'bounce-ally' || definition?.spellEffect === 'bounce-enemy';
+      return `${unit ? bounce ? 'Devolver' : 'Elegir' : 'Recuperar'} ${unit ? CARD_BY_ID[unit.card.id].name : recalled ? CARD_BY_ID[recalled.id].name : 'objetivo'}`;
     }
     return `Lanzar desde ${coordinate(action.source!)}`;
   }

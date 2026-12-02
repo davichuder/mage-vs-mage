@@ -31,6 +31,7 @@ function cardValue(instance: CardInstance, view: MediumObservation): number {
   if (card.spellEffect === 'steal') return view.players[other(view.owner)].handCount ? 2 : -1;
   if (card.opponentLoss) return card.opponentLoss.reduce((sum, [stat, amount]) => sum + Math.min(amount, view.players[other(view.owner)][stat]), 0);
   if (card.spellEffect === 'damage-unit') return view.units.some(unit => unit.owner !== view.owner) ? 2 : -1;
+  if (card.spellEffect === 'relay' || card.spellEffect === 'bounce-enemy' || card.spellEffect === 'bounce-ally' || card.spellEffect === 'swap-control') return 2;
   if (card.weaken || card.spellEffect === 'fracture' || card.spellEffect === 'ward' || card.spellEffect === 'mirror' || card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res') return 2;
   if (card.recallKind) return player.grave.some(c => CARDS[c.id].kind === card.recallKind) ? 2 : -1;
   if (card.pact) return view.hand.some(gift => gift.uid !== instance.uid && CARDS[gift.id].kind === card.pact!.gift) ? 1 : 0;

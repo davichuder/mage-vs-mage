@@ -309,6 +309,19 @@ function playActions(game: Game): Action[] {
         } else if (card.spellEffect === 'lower-res' || card.spellEffect === 'raise-res' || card.spellEffect === 'mirror') {
           actions.push(...game.units.filter(unit => card.spellEffect === 'lower-res' ? unit.owner !== owner && remainingRes(unit) + unit.damage > 1 : unit.owner === owner && (card.spellEffect !== 'mirror' || !unit.mirrorAttack))
             .map(unit => ({ type: 'play' as const, card: instance.uid, source, target: unit.card.uid })));
+        } else if (card.spellEffect === 'relay') {
+          for (const ally of game.units.filter(unit => unit.owner === owner)) {
+            for (const replacement of player.grave.filter(c => CARDS[c.id].kind === 'creature')) {
+              actions.push({ type: 'play', card: instance.uid, source, target: ally.card.uid, choice: replacement.uid });
+            }
+          }
+        } else if (card.spellEffect === 'bounce-ally' || card.spellEffect === 'bounce-enemy' || card.spellEffect === 'swap-control') {
+          for (const unit of game.units.filter(unit => (unit.owner === owner) === (card.spellEffect === 'bounce-ally'))) {
+            const play = { type: 'play' as const, card: instance.uid, source, target: unit.card.uid };
+            if (card.spellEffect === 'swap-control') {
+              for (const ally of game.units.filter(piece => piece.owner === owner)) actions.push({ ...play, unit: ally.card.uid });
+            } else actions.push(play);
+          }
         } else if (card.spellEffect === 'forge') {
           for (const ally of game.units.filter(unit => unit.owner === owner)) for (const item of player.grave.filter(c => CARDS[c.id].kind === 'equipment' && canEquip(ally, CARDS[c.id])))
             actions.push({ type: 'play', card: instance.uid, source, target: ally.card.uid, choice: item.uid });
@@ -579,6 +592,23 @@ function completeMove(game: Game, uid: string, cell: number): void {
   unit.cell = cell;
 }
 
+function changeController(game: Game, unit: Unit): void {
+  const nextOwner = other(unit.owner);
+  const offset = game.players[nextOwner].turns - game.players[unit.owner].turns;
+  unit.owner = nextOwner;
+  unit.bornOn += offset;
+  if (unit.bleedOn !== undefined) unit.bleedOn += offset;
+  if (unit.stunUntil !== undefined) unit.stunUntil += offset;
+  if (unit.weakenUntil) {
+    for (const stat of Object.keys(unit.weakenUntil) as (keyof typeof unit.weakenUntil)[]) unit.weakenUntil[stat]! += offset;
+  }
+  if (unit.printed) {
+    for (const effect of ['anchor', 'overstimulate', 'bloodlust', ...hitProtections, 'false-promise', 'doomed'] as const) {
+      if (unit.printed[effect] !== undefined) unit.printed[effect]! += offset;
+    }
+  }
+}
+
 function play(game: Game, action: Action, rng: Rng): void {
   const player = game.players[game.active];
   const instance = player.hand.find(card => card.uid === action.card)!;
@@ -593,6 +623,25 @@ function play(game: Game, action: Action, rng: Rng): void {
     equip(unit, instance);
   }
   else {
+    if (card.spellEffect === 'relay' || card.spellEffect === 'bounce-ally' || card.spellEffect === 'bounce-enemy') {
+      const unit = unitById(game, action.target)!;
+      const leaving = [unit.card, ...equippedItems(unit)];
+      if (card.spellEffect === 'relay') {
+        const [replacement] = player.grave.splice(player.grave.findIndex(c => c.uid === action.choice), 1);
+        game.units[game.units.indexOf(unit)] = makeUnit(replacement, unit.owner, unit.cell, player.turns);
+        player.grave.push(...leaving);
+      } else {
+        game.units = game.units.filter(piece => piece !== unit);
+        game.players[unit.owner].hand.push(...leaving);
+      }
+    }
+    if (card.spellEffect === 'swap-control') {
+      const foe = unitById(game, action.target)!;
+      const ally = unitById(game, action.unit)!;
+      [ally.cell, foe.cell] = [foe.cell, ally.cell];
+      changeController(game, ally);
+      changeController(game, foe);
+    }
     if (card.opponentLoss) for (const [stat, amount] of card.opponentLoss) {
       const enemy = game.players[other(game.active)];
       enemy[stat] = Math.max(0, enemy[stat] - amount);

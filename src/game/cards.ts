@@ -23,7 +23,7 @@ export interface CardDefinition {
   attack?: AttackType;
   attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
   healing?: { bar: 'health' | 'sanity' | 'lower'; amount: number };
-  spellEffect?: 'draw' | 'draw-grave' | 'steal' | 'disarm' | 'usurp' | 'swap-gear' | 'forge' | 'fracture' | 'ward' | 'lower-res' | 'raise-res' | 'mirror' | 'damage-unit';
+  spellEffect?: 'draw' | 'draw-grave' | 'steal' | 'disarm' | 'usurp' | 'swap-gear' | 'forge' | 'fracture' | 'ward' | 'lower-res' | 'raise-res' | 'mirror' | 'damage-unit' | 'relay' | 'bounce-enemy' | 'bounce-ally' | 'swap-control';
   opponentLoss?: Array<['health' | 'sanity' | 'matter' | 'focus', number]>;
   pact?: { gift: CardDefinition['kind']; rewards: readonly [PactReward, PactReward] };
   weaken?: 'base' | 'physical' | 'mental' | 'move';
@@ -49,7 +49,7 @@ export const CARDS: Record<CardId, CardDefinition> = {
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
   ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
-  ...Object.fromEntries((['S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21', 'S24', 'S25', 'S26', 'S27', 'S34', 'S35', 'S36', 'S37', 'S38', 'S39', 'S40', 'S41', 'S42', 'S43', 'S44', 'S45'] as const).map(id => [id, TRIO_SPELLS[id]])),
+  ...Object.fromEntries((['S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21', 'S22', 'S24', 'S25', 'S26', 'S27', 'S31', 'S32', 'S33', 'S34', 'S35', 'S36', 'S37', 'S38', 'S39', 'S40', 'S41', 'S42', 'S43', 'S44', 'S45'] as const).map(id => [id, TRIO_SPELLS[id]])),
   ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 
