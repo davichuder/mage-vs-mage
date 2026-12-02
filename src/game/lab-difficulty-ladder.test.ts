@@ -44,9 +44,9 @@ test('guided policy uses Medium below the threshold and Very Easy at the thresho
 });
 
 test('current revision excludes prior checkpoint and large histogram renders', () => {
-  assert.equal(labRevision, 6);
-  assert.equal(supportsLabRevision(5), false);
-  assert.equal(supportsLabRevision(6), true);
+  assert.equal(labRevision, 7);
+  assert.equal(supportsLabRevision(6), false);
+  assert.equal(supportsLabRevision(labRevision), true);
   assert.match(chartSVG('histogram', Array(240100).fill(1), Array(240100).fill(2), ['A', 'B'], 'turnos'), /<svg/);
 });
 
@@ -57,8 +57,8 @@ test('match worker uses simulator opening opt-in across its message boundary', a
   const scope: any = { postMessage(message: any) { if (message.type !== 'progress') finish(message); } };
   Object.defineProperty(globalThis, 'self', { value: scope, configurable: true });
   await import('./lab-match.worker.ts');
-  scope.onmessage({ data: { type: 'match', job, revision: 6 } });
+  scope.onmessage({ data: { type: 'match', job, revision: labRevision } });
   const message = await done;
   assert.equal(message.type, 'result');
-  assert.deepEqual(message.record, await simulation.simulateMatch(job, { openingBonus: true, yieldEvery: 64 }));
+  assert.deepEqual(message.record, await simulation.simulateMatch(job, { openingBonus: true, liveDeck: true, yieldEvery: 64 }));
 });

@@ -17,8 +17,8 @@ contra el bot** or **Dos jugadores · misma pantalla**. Bot levels are **Fácil*
 **Medio**, **Difícil** and **Muy difícil**. The strategic bots use their own hand
 and public information, never the opponent's hidden cards or future dice.
 
-The rulebook is available inside the game and in
-[the approved v04 document](docs/Mage_vs_Mage_GDD_MVP_local_v04.docx).
+The current rules are available inside the game and in the
+[current rules reference](docs/REGLAMENTO.md) and the [current v05 rulebook](docs/Mage_vs_Mage_Reglamento_v05.docx). The [v04 document](docs/Mage_vs_Mage_GDD_MVP_local_v04.docx) is historical.
 
 ## Verify changes
 

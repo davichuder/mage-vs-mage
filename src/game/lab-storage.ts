@@ -5,7 +5,7 @@ const dbName = 'mage-vs-mage-lab';
 const store = 'latest';
 const metadataKey = 'batch';
 // Bump whenever simulation rules, roster, planning or bot policies change.
-export const labRevision = 6;
+export const labRevision = 7;
 export const supportsLabRevision = (revision: number) => revision === labRevision;
 
 export interface LabTiming { elapsedMs: number; firstIndex: number }

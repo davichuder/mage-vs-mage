@@ -1,12 +1,12 @@
 import './style.css';
-import { CARDS } from './game/cards.ts';
+import { CARDS, LIVE_CARDS } from './game/cards.ts';
 import { CARD_BY_ID } from './game/catalog.ts';
 import { CARD_LORE, CARD_ORIGIN } from './game/card-lore.ts';
 import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
 import type { AttackType, CardId } from './game/cards.ts';
 import type { CardDefinition } from './game/catalog.ts';
-import { createGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
+import { createLiveGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
 import { automaticAction, privateHandOwner, privateInsight, nextViewer } from './game/session.ts';
 import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
@@ -17,8 +17,10 @@ import { botForDecision, visibleHand, commitTransition, mayAdvance, botBusyInstr
 import { updateSpectatorView } from './game/spectator-controls.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
-const rulebook = new URL('../docs/Mage_vs_Mage_GDD_MVP_local_v04.docx', import.meta.url).href;
+const rulebook = new URL('../docs/Mage_vs_Mage_Reglamento_v05.docx', import.meta.url).href;
+const historicalRulebook = new URL('../docs/Mage_vs_Mage_GDD_MVP_local_v04.docx', import.meta.url).href;
 let game: Game | undefined;
+let initialDeck: CardId[] = [];
 let viewer: Owner | undefined;
 let selectedCard: string | undefined;
 let selectedUnit: string | undefined;
@@ -160,9 +162,9 @@ function startScreen(): string {
     <p class="welcome-description">Protege tu cuerpo. Conserva la cordura.<br>Conquista un tablero donde la fuerza y el pensamiento siguen reglas distintas.</p>
     <div class="start-actions"><button class="btn btn-primary" data-start="bot">Jugar contra el bot <span aria-hidden="true">◇</span></button><button class="btn" data-start="hotseat">Dos jugadores · misma pantalla</button><button class="btn" data-start="spectator">Observar bots</button><a class="btn" href="/lab.html">Laboratorio de bots</a></div>
     <p class="start-note">${escape(BOT_DIFFICULTIES[0].description)}<br>Sin cuentas, conexión a servicios ni guardado de partidas.</p>
-    <div class="welcome-facts"><span><b>30</b> cartas por Mago</span><span><b>24</b> casillas de combate</span><span><b>2</b> formas de vencer</span></div></section>
+    <div class="welcome-facts"><span><b>60</b> cartas por Mago</span><span><b>24</b> casillas de combate</span><span><b>2</b> formas de vencer</span></div></section>
     <section class="welcome-table" aria-label="Representación del tablero y las dos fuerzas"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="preview-board">${Array.from({ length: 24 }, (_, i) => `<div class="preview-cell ${(row(i) + i % 6) % 2 ? 'dark' : ''}">${i === 8 ? pieceGlyph(CARDS.C01) : i === 15 ? pieceGlyph(CARDS.M02) : i === 20 ? pieceGlyph(CARDS.H01) : ''}</div>`).join('')}</div><div class="force-label body-label"><span class="matter-dot">Materia</span><strong>Res extensa</strong></div><div class="force-label mind-label"><span class="focus-dot">Foco</span><strong>Res cogitans</strong></div><p class="table-caption">Agota la Vida <span>o</span> la Cordura del rival.</p></section></main>
-    <footer class="welcome-footer">Dos mazos idénticos. Dos voluntades opuestas.<span>Reglamento aprobado v04</span></footer>`;
+    <footer class="welcome-footer">Dos mazos idénticos. Dos voluntades opuestas.<span>Reglas actuales en pantalla</span></footer>`;
 }
 
 function playerBar(owner: Owner): string {
@@ -450,7 +452,8 @@ function start(mode: Game['mode']): void {
   const playerNames: [string, string] = spectator ? spectatorBots.map((id, owner) => `Bot ${owner === 0 ? 'Sur' : 'Norte'} · ${BOT_DIFFICULTIES.find(level => level.id === id)!.label}`) as [string, string] : game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
   cancelTimers();
   document.querySelector('#reference-dialog')?.remove();
-  game = createGame(mode, Math.random, playerNames, undefined, true);
+  game = createLiveGame(mode, Math.random, playerNames, undefined, true);
+  initialDeck = [...game.players[0].hand, ...game.players[0].deck].map(card => card.id).sort();
   stats = createMatchStats(game);
   spectatorPaused = false; spectatorStep = false;
   viewer = mode === 'bot' ? 0 : undefined;
@@ -592,7 +595,7 @@ function scheduleBot(): void {
 }
 
 function exitMatch(): void {
-  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
+  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; initialDeck = []; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
   app.querySelector<HTMLElement>('[data-start="bot"]')?.focus();
 }
 
@@ -639,12 +642,36 @@ function showRules(): void {
     <h3>Dos formas de vencer</h3><p>Vida o Cordura a 0. Cuerpo llega hasta Retaguardia enemiga para atacar al Mago; Mente lo hace desde cualquier fila de su columna. Cualquier criatura del defensor en esa columna bloquea el ataque directo.</p>
     <h3>Dados y efectos</h3><p>1–2: ATK sin efecto. 3–5: ATK y efecto válido para criaturas originales; las criaturas con efecto impreso lo activan con 4–5. 6 físico: ATK+2; 6 mental: ATK y descarte de mayor costo. El crítico no suma un efecto normal. Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos y no dejan marcador.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
     <p>Centro intercepta antes de tirar, solo contra criaturas; si hay varios protectores legales, prevalece la casilla menor. Chivo y Promesa transfieren solo el daño: no copian estados ni provocan otra redistribución, y el efecto del ataque conserva su objetivo original. Sin destinatario elegible, el daño se aplica normalmente. Oportunidad ignora Guardia, Chivo expiatorio, Promesa de los Caballeros y Centro de atención, pero una Oportunidad letal puede activar Falsa promesa. Los eventos se resuelven por separado y la destrucción es inmediata salvo Falsa promesa.</p>
+    <h3>Planificador</h3><p>El primer ataque debe acertar para abrir la cadena. Cada continuación ataca un objetivo legal distinto; si esquiva, ese objetivo queda consumido y la cadena puede seguir si queda otro objetivo legal sin visitar.</p>
     <h3>Movimiento y reacciones</h3><p>Solo pasos ortogonales. MOV2 puede doblar y atravesar aliados. Astral no provoca oportunidad, pero sí Hemorragia. Oportunidad: el defensor elige un enemigo habilitado; si solo hay uno se elige automáticamente. Un 3–6 causa 1 antes de moverse. Reencarnación: 1 Materia +1 Foco devuelve una Híbrida destruida a las últimas tres posiciones del mazo.</p>
-    <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento histórico v04</a>`);
+    <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento actual v05</a> <a class="btn" href="${historicalRulebook}" download>Descargar reglamento histórico v04</a>`);
 }
 
 function showDeck(): void {
-  dialog('Mazo · catálogo de cartas', `<h3>Mazo actual</h3><p>Ambos usan este mismo mazo fijo de 30 cartas: 12 de Cuerpo, 12 de Mente y 6 Híbridas. Se muestran los 11 tipos y sus copias, no el orden de los mazos ni las manos privadas.</p>${Object.values(CARDS).map(card => `<article class="reference-card ${card.family}"><p>${card.copies} copias por mazo</p>${cardReference(card)}</article>`).join('')}<h3>Inventario de cartas</h3><p>Estas cartas son para consultar y aún no están disponibles en el mazo actual.</p>${Object.values(CARD_BY_ID).filter(card => !(card.id in CARDS)).map(card => `<article class="reference-card ${card.family}">${cardReference(card)}</article>`).join('')}`);
+  const live = new Set(LIVE_CARDS.map(card => card.id));
+  const roster = Object.values(CARD_BY_ID).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const kinds = { creature: 'Criatura', spell: 'Hechizo', equipment: 'Equipamiento' } as const;
+  const kindIcon = (kind: keyof typeof kinds) => `<span aria-hidden="true">${kind === 'creature' ? '♟' : kind === 'spell' ? '✦' : '⚔'}</span>`;
+  const deck = game ? [...new Set(initialDeck)].map(id => `<p>${escape(CARD_BY_ID[id].name)} · ${initialDeck.filter(card => card === id).length} copias</p>`).join('') : '<p>Se sortea al comenzar cada duelo.</p>';
+  dialog('Mazo · catálogo de cartas', `<h3>Mazo inicial</h3><p>Ambos usan la misma composición de 60 cartas: 10 equipamientos, 15 hechizos y 35 criaturas. Se muestran las copias iniciales, nunca el orden ni las manos.</p>${deck}<h3>Inventario de cartas</h3><p>198 fichas de referencia: 156 diseños vigentes y 42 históricos.</p><div aria-label="Filtros del catálogo">${(['body', 'mind', 'hybrid'] as const).map(family => `<button class="btn btn-sm" type="button" data-family-filter="${family}" aria-pressed="true">${glyph({ family } as CardDefinition)} ${names[family]}</button>`).join('')}${(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => `<button class="btn btn-sm" type="button" data-kind-filter="${kind}" aria-pressed="true">${kindIcon(kind)} ${kinds[kind]}</button>`).join('')}</div><p data-catalog-count></p><div data-catalog-list>${roster.map(card => `<article class="reference-card ${card.family}" data-family="${card.family}" data-kind="${card.kind}"><p>${live.has(card.id as CardId) ? 'Vigente' : 'Histórica'}</p>${cardReference(card)}</article>`).join('')}</div>`);
+  const sheet = document.querySelector<HTMLDialogElement>('#reference-dialog')!;
+  const update = () => {
+    const families = new Set([...sheet.querySelectorAll<HTMLButtonElement>('[data-family-filter][aria-pressed="true"]')].map(button => button.dataset.familyFilter));
+    const selectedKinds = new Set([...sheet.querySelectorAll<HTMLButtonElement>('[data-kind-filter][aria-pressed="true"]')].map(button => button.dataset.kindFilter));
+    let count = 0;
+    sheet.querySelectorAll<HTMLElement>('[data-catalog-list] article').forEach(article => {
+      article.hidden = !families.has(article.dataset.family) || !selectedKinds.has(article.dataset.kind);
+      if (!article.hidden) count++;
+    });
+    sheet.querySelector('[data-catalog-count]')!.textContent = `${count} diseños`;
+  };
+  sheet.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-family-filter], [data-kind-filter]');
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    update();
+  });
+  update();
 }
 
 app.addEventListener('input', event => {

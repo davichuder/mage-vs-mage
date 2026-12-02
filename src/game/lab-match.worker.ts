@@ -17,6 +17,7 @@ self.onmessage = async ({ data }: MessageEvent<MatchWorkerCommand>) => {
     const record = await simulateMatch(data.job, {
       yieldEvery: 64,
       openingBonus: true,
+      liveDeck: true,
       shouldCancel: () => match.cancelled,
       onProgress: snapshot => send({ type: 'progress', snapshot }),
     });

@@ -35,7 +35,7 @@ async function run(command: LabCommand) {
       if (stored && !supportsLabRevision(stored.batch.revision)) throw new Error('El motor cambió. Limpia los resultados guardados para iniciar otra tanda.');
       const config = command.type === 'start' ? command.config : stored!.batch.config;
       const revision = command.type === 'resume' ? stored!.batch.revision : labRevision;
-      const jobs = planBatch(config);
+      const jobs = planBatch(config, true);
       let saved: SavedLab;
       if (command.type === 'start') {
         saved = { batch: { id: crypto.randomUUID(), config, total: jobs.length, revision: labRevision, state: 'pending', timing: { elapsedMs: 0, firstIndex: 0 } }, records: [] };

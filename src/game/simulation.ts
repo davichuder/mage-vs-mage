@@ -1,6 +1,6 @@
 import { BOT_DIFFICULTIES, chooseBotAction } from './bots.ts';
 import type { BotDifficulty } from './bots.ts';
-import { applyAction, createGame, decisionOwner } from './engine.ts';
+import { applyAction, createGame, createLiveGame, decisionOwner } from './engine.ts';
 import type { Action, Game, Owner, Rng } from './engine.ts';
 import { createMatchStats, describe, matchSnapshot, trackTransition } from './statistics.ts';
 import type { MatchSnapshot } from './statistics.ts';
@@ -38,7 +38,7 @@ export function batchAttempts(config: BatchConfig): number {
   return config.gamesPerPair * (config.bots ? (config.bots[0] === config.bots[1] ? 1 : 2) : BOT_DIFFICULTIES.length ** 2);
 }
 
-export function planBatch(config: BatchConfig): MatchJob[] {
+export function planBatch(config: BatchConfig, liveDeck = false): MatchJob[] {
   batchAttempts(config);
   const ids = BOT_DIFFICULTIES.map(bot => bot.id);
   const pairs: [BotDifficulty, BotDifficulty][] = config.bots ? [[...config.bots]]
@@ -48,7 +48,7 @@ export function planBatch(config: BatchConfig): MatchJob[] {
   for (let round = 0; round < config.gamesPerPair; round++) {
     pairs.forEach(([a, b], pair) => {
       const seed = (config.seed + Math.imul(pair, 0x9e3779b9) + round) >>> 0;
-      const first = createGame('bot', seededRng(seed), [a, b]).active;
+      const first = (liveDeck ? createLiveGame : createGame)('bot', seededRng(seed), [a, b]).active;
       for (const starter of a === b ? [a] : [a, b]) {
         const bots: [BotDifficulty, BotDifficulty] = first === 0
           ? [starter, starter === a ? b : a] : [starter === a ? b : a, starter];
@@ -67,6 +67,7 @@ export interface SimulationOptions {
   chooseAction?: (game: Game, bot: BotDifficulty, rng: Rng) => Action | undefined;
   recipe?: readonly CardId[];
   openingBonus?: boolean;
+  liveDeck?: boolean;
 }
 
 export async function simulateMatch(job: MatchJob, options: SimulationOptions = {}): Promise<MatchRecord> {
@@ -75,7 +76,7 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
   if (!Number.isInteger(yieldEvery) || yieldEvery < 1) throw new Error('Invalid yield interval');
   if (job.bots.length !== 2 || !job.bots.every(validBot)) throw new Error('Invalid bot pairing');
   const rng = seededRng(job.seed), botRng = seededRng(job.seed ^ 0xa5a5a5a5);
-  const game = createGame('bot', rng, [job.bots[0], job.bots[1]], options.recipe, options.openingBonus);
+  const game = (options.liveDeck ? createLiveGame : createGame)('bot', rng, [job.bots[0], job.bots[1]], options.recipe, options.openingBonus);
   const stats = createMatchStats(game);
   let current = game;
   const finish = (status: MatchRecord['status'], error?: string): MatchRecord => ({

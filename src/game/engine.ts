@@ -1,4 +1,4 @@
-import { PLAYABLE_CARD_BY_ID as CARDS, makeDeck } from './cards.ts';
+import { LIVE_CARDS, PLAYABLE_CARD_BY_ID as CARDS, makeDeck } from './cards.ts';
 import type { AttackType, CardDefinition, CardId, CardInstance } from './cards.ts';
 import { effectNames } from './attack-effects.ts';
 
@@ -148,7 +148,7 @@ function pairedRoll(game: Game, label: string, rng: Rng): [number, number] {
   return values;
 }
 
-function shuffle(cards: CardInstance[], rng: Rng): CardInstance[] {
+function shuffle<T>(cards: T[], rng: Rng): T[] {
   for (let i = cards.length - 1; i > 0; i--) {
     const j = randomIndex(i + 1, rng);
     [cards[i], cards[j]] = [cards[j], cards[i]];
@@ -175,6 +175,14 @@ function openingResource(hand: readonly CardInstance[], rng: Rng): 'matter' | 'f
     if (score !== focus[i]) return score > focus[i] ? 'matter' : 'focus';
   }
   return randomIndex(2, rng) === 0 ? 'matter' : 'focus';
+}
+
+export function createLiveGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string], recipe?: readonly CardId[], openingBonus = false): Game {
+  const sharedRecipe = recipe ?? (['equipment', 'spell', 'creature'] as const).flatMap((kind, index) => {
+    const selected = shuffle(LIVE_CARDS.filter(card => card.kind === kind), rng).slice(0, [4, 6, 14][index]);
+    return selected.flatMap((card, i) => Array<CardId>(i < selected.length / 2 ? 2 : 3).fill(card.id));
+  });
+  return createGame(mode, rng, playerNames, sharedRecipe, openingBonus);
 }
 
 export function createGame(mode: Game['mode'], rng: Rng = Math.random, playerNames?: [string, string], recipe?: readonly CardId[], openingBonus = false): Game {
