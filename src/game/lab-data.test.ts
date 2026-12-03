@@ -12,6 +12,14 @@ import { wilson95 } from './statistics.ts';
 import { summarizeBot } from './simulation.ts';
 import * as labData from './lab-data.ts';
 
+test('progress percentage never displays completion before all records are processed', () => {
+  assert.equal(labData.progressPercent(0, 0), '0 %');
+  assert.equal(labData.progressPercent(0, 30), '0 %');
+  assert.equal(labData.progressPercent(1, 30), '3,33 %');
+  assert.equal(labData.progressPercent(240099, 240100), '99,99 %');
+  assert.equal(labData.progressPercent(240100, 240100), '100 %');
+});
+
 test('general card usage aggregates both players and excludes incomplete matches', () => {
   const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
   const stats = createMatchStats(game);

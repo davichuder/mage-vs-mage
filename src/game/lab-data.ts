@@ -3,6 +3,11 @@ import type { BotFilter, MatchRecord, summarizeBot } from './simulation.ts';
 import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import { describe } from './statistics.ts';
 
+export function progressPercent(processed: number, total: number): string {
+  const value = total ? processed / total * 100 : 0;
+  return `${(processed < total ? Math.min(value, 99.99) : value).toLocaleString('es', { maximumFractionDigits: 2 })} %`;
+}
+
 export function orientPair(pairs: [BotDifficulty, BotDifficulty][], a: BotDifficulty, b: BotDifficulty): number {
   const index = pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
   if (index >= 0) pairs[index] = [a, b];
