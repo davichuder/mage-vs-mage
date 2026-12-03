@@ -63,13 +63,30 @@ const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&am
 const number = (value: number | null) => value === null ? '—' : value.toLocaleString('es', { maximumFractionDigits: 2 });
 const percent = (value: number | null) => value === null ? '—' : `${number(value * 100)} %`;
 const values = (d: Distribution) => [d.count, d.min, d.max, d.mean, d.median, d.std, d.iqr].map(number).map(n => `<td>${n}</td>`).join('');
-for (const [i, [a, b]] of pairs.entries()) pairSelect.add(new Option(`A: ${label(a)} vs B: ${label(b)}`, String(i)));
-pairSelect.add(new Option('General · todos los enfrentamientos', 'general'));
-pairSelect.value = 'general';
+let scopeKey = '';
+function syncScope() {
+  const configured = batch?.config.bots;
+  const fixed = configured?.length === 2 && configured.every(bot => BOT_DIFFICULTIES.some(item => item.id === bot)) ? configured : undefined;
+  const ids = fixed ? BOT_DIFFICULTIES.filter(bot => fixed.includes(bot.id)) : BOT_DIFFICULTIES;
+  const key = fixed ? [...fixed].sort().join(':') : 'all';
+  if (scopeKey !== key) {
+    scopeKey = key;
+    pairSelect.replaceChildren();
+    for (const [i, [a, b]] of pairs.entries()) {
+      if (!fixed || pairIndex(...fixed) === i) pairSelect.add(new Option(`A: ${label(a)} vs B: ${label(b)}`, String(i)));
+    }
+    pairSelect.add(new Option('General · todos los enfrentamientos', 'general'));
+    pairSelect.value = 'general';
+    matrix.innerHTML = `<table class="table table-sm matrix"><thead><tr><th>Inicia / responde</th>${ids.map(bot => `<th>${escape(bot.label)}</th>`).join('')}</tr></thead><tbody>${ids.map(a => `<tr><th>${escape(a.label)}</th>${ids.map(b => {
+      const legal = !fixed || (fixed[0] === fixed[1] ? a.id === b.id : a.id !== b.id);
+      return `<td>${legal ? `<button type="button" data-pair="${pairIndex(a.id, b.id)}" data-a="${a.id}" data-b="${b.id}"></button>` : '—'}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+}
 function selectPair(a: BotDifficulty, b: BotDifficulty) {
   const index = orientPair(pairs, a, b);
-  pairSelect.options[index].text = `A: ${label(a)} vs B: ${label(b)}`;
-  pairSelect.value = String(index);
+  const option = [...pairSelect.options].find(item => item.value === String(index));
+  if (option) { option.text = `A: ${label(a)} vs B: ${label(b)}`; pairSelect.value = option.value; }
 }
 const metricLabels = {
   turns: 'Turnos de partida', summoned: 'Criaturas invocadas', destroyed: 'Criaturas propias destruidas', health: 'Vida final', sanity: 'Cordura final',
@@ -80,11 +97,12 @@ type Metric = keyof typeof metricLabels;
 
 function dashboard() {
   const records = session.records;
-  matrix.innerHTML = `<table class="table table-sm matrix"><thead><tr><th>Inicia / responde</th>${BOT_DIFFICULTIES.map(bot => `<th>${escape(bot.label)}</th>`).join('')}</tr></thead><tbody>${BOT_DIFFICULTIES.map(a => `<tr><th>${escape(a.label)}</th>${BOT_DIFFICULTIES.map(b => {
-    const cell = starterResults(records, a.id, b.id, {}), index = pairIndex(a.id, b.id);
+  syncScope();
+  for (const button of matrix.querySelectorAll<HTMLButtonElement>('button[data-pair]')) {
+    const cell = starterResults(records, button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty, {});
     const interval = wilson95(cell.wins, cell.count);
-    return `<td><button type="button" data-pair="${index}" data-a="${a.id}" data-b="${b.id}">${cell.count ? percent(cell.wins / cell.count) : '—'} <small>(${cell.wins}/${cell.count})</small>${interval ? `<small>IC: ${interval.map(percent).join('–')}</small>` : ''}</button></td>`;
-  }).join('')}</tr>`).join('')}</tbody></table>`;
+    button.innerHTML = `${cell.count ? percent(cell.wins / cell.count) : '—'} <small>(${cell.wins}/${cell.count})</small>${interval ? `<small>IC: ${interval.map(percent).join('–')}</small>` : ''}`;
+  }
   const [a, b] = pairs[Number(pairSelect.value)] ?? pairs[0];
   const general = pairSelect.value === 'general';
   viewFilter.hidden = positionFilter.hidden = general;
@@ -121,11 +139,21 @@ function dashboard() {
   if (comparisonKey !== nextKey) {
     const expanded = new Set([...results.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.dataset.distribution));
     charts.clear();
-    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p data-initiative></p>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><details data-distribution="${metric}" ${expanded.has(metric) ? 'open' : ''}><summary>Distribución y cuartiles</summary><p>◆ media · línea: mediana</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-chart" data-chart="${metric}-histogram"></div></details></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><details data-distribution="${metric}" ${expanded.has(metric) ? 'open' : ''}><summary>Distribución y cuartiles</summary><p>◆ media · línea: mediana</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-chart" data-chart="${metric}-histogram"></div></details></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
     comparisonKey = nextKey;
   }
   results.querySelector('[data-score]')!.textContent = `${scoreText} Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.`;
-  if (!general) results.querySelector('[data-initiative]')!.textContent = `${label(a)}: al comenzar ${first.wins}/${first.completed} (${percent(first.winRate)}); al responder ${second.wins}/${second.completed} (${percent(second.winRate)}), con la posición seleccionada.`;
+  if (!general) {
+    for (const [role, starting] of [['starter', true], ['responder', false]] as const) {
+      const bots = mirror ? [a] : [a, b];
+      const section = results.querySelector(`[data-role-score="${role}"]`)!;
+      section.innerHTML = `<h4>Al ${starting ? 'comenzar' : 'responder'}</h4><p>Victorias / partidas completadas, con la posición seleccionada.</p><ul>${bots.map(bot => {
+        const botPosition = position === undefined ? undefined : bot === a ? position : (1 - position) as 0 | 1;
+        const summary = summarizeBot(records, bot, { opponent: bot === a ? b : a, ...(botPosition !== undefined ? { side: botPosition } : {}), starts: starting });
+        return `<li data-bot="${escape(bot)}">${escape(label(bot))}: ${summary.completed ? `${summary.wins}/${summary.completed} (${percent(summary.winRate)})` : '— (0/0)'}</li>`;
+      }).join('')}</ul>`;
+    }
+  }
   const summaries = general ? [summarizeBot(records, undefined)] : [summaryA, summaryB];
   summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = renderTopCards(summary.cardActions.top); });
   charts.update('trend', 'line', cumulative(general ? initiative : obsA), cumulative(obsB), names, 'Victorias acumuladas');
@@ -170,7 +198,7 @@ function render() {
   try { dashboard(); }
   catch (error) {
     if (!incompatible) throw error;
-    matrix.textContent = ''; exact.textContent = '';
+    matrix.textContent = ''; scopeKey = ''; comparisonKey = ''; exact.textContent = '';
     results.textContent = `Resultados guardados: ${records.map(record => `${record.index + 1}: ${record.bots.join(' / ')}, semilla ${record.seed}, ${record.status}`).join('; ')}`;
   }
 }
@@ -205,6 +233,7 @@ function restore(saved?: SavedLab, running = false, volatile = false) {
   session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
   timedGames = timedTurns = 0;
   for (const record of session.records) countTimed(record);
+  syncScope();
   if (batch) {
     (form.elements.namedItem('seed') as HTMLInputElement).value = String(batch.config.seed);
     const size = form.elements.namedItem('size') as HTMLSelectElement;
