@@ -2,7 +2,7 @@
 
 Open `/lab.html`, choose all matchups or two policies and a batch size, then start. Leave the seed blank to generate one automatically at the start, or enter a whole number from 0 to 4294967295 (including 0) to use it explicitly. The seed is shown in the batch details and saved with the latest batch in this browser; an interrupted current-engine batch can be continued manually with the same seed. Cancellation keeps the committed partial results and cannot be resumed. Clearing or replacing a batch requires confirmation.
 
-With 30 attempts per starting configuration, all 25 configurations total 750 attempts. A selected distinct pair runs 60; a mirror runs 30. The corresponding all-pair totals for 97, 385 and 9,604 are 2,425, 9,625 and 240,100. Failures consume attempts; they are not retried.
+Before starting, the setup preview shows total attempts, attempts per starting configuration and the nominal margin at 95% confidence; actual intervals depend on completed games. With 30 attempts per starting configuration, all 25 configurations total 750 attempts. A selected distinct pair runs 60; a mirror runs 30. The corresponding all-pair totals for 97, 385 and 9,604 are 2,425, 9,625 and 240,100. Failures consume attempts; they are not retried.
 
 The matrix shows wins by the actual starter, with completed-game counts and Wilson 95% intervals; select a cell or use the matchup selector to open one comparison. The General view hides and resets the starter and seat filters. In a matchup, use Ambas, Comienza A or Comienza B; advanced South/North filters refer to A's seat and can be combined with the starter view.
 
