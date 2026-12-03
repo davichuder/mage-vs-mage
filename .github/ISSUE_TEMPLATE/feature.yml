@@ -1,0 +1,31 @@
+name: Proponer una mejora
+description: Comparte una propuesta de mejora para el proyecto.
+body:
+  - type: textarea
+    id: current-gap
+    attributes:
+      label: Qué falta hoy
+      description: Describe qué falta actualmente.
+    validations:
+      required: true
+  - type: textarea
+    id: desired-outcome
+    attributes:
+      label: Qué queremos recuperar
+      description: Describe qué queremos recuperar.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Cómo comprobamos que funciona
+      description: Describe cómo comprobar el resultado.
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Referencia
+      description: Añade una referencia si la tienes.
+    validations:
+      required: false
