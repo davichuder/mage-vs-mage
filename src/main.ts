@@ -167,6 +167,11 @@ function unitStatusHelp(unit: Unit, effect: 'vertigo' | 'bleed'): string {
     : `Causa 1 de daño en su próximo movimiento voluntario durante el turno indicado, incluso Astral; no se acumula: ${statusDeadline(unit, unit.bleedOn!)} o hasta que se mueva en ese turno.`;
 }
 
+function doomedHelp(unit: Unit): string {
+  const doomedNow = game!.active === unit.owner && unit.printed!.doomed! <= game!.players[unit.owner].turns;
+  return `Condenada: se destruye al final de ${doomedNow ? 'este turno' : 'su próximo turno propio'}, salvo destrucción anterior`;
+}
+
 function printedStatuses(unit: Unit): string {
   const weakNames = { base: 'Merma de Fuerza', move: 'Lastre del Umbral', mental: 'Velo Opresor', physical: 'Filo Embotado' } as const;
   const weakness = (Object.keys(weakNames) as (keyof typeof weakNames)[]).filter(key => unit.weakenUntil?.[key] !== undefined)
@@ -180,14 +185,13 @@ function printedStatuses(unit: Unit): string {
   const promiseNow = printed['false-promise'] !== undefined && game!.active === unit.owner && printed['false-promise'] <= game!.players[unit.owner].turns;
   const promise = printed['false-promise'] !== undefined ? `<br>Falsa promesa activa: hasta el final de ${promiseNow ? 'este turno' : 'su próximo turno propio'} o hasta consumirse` : '';
   const flame = printed['purifying-flame'] ? `<br>Llama purificadora activa: ${printed['purifying-flame']} inicio(s) de turno propio restantes` : '';
-  const doomedNow = printed.doomed !== undefined && game!.active === unit.owner && printed.doomed <= game!.players[unit.owner].turns;
-  const doomed = printed.doomed !== undefined ? `<br>Condenada: se destruye al final de ${doomedNow ? 'este turno' : 'su próximo turno propio'}, salvo destrucción anterior` : '';
+  const doomed = printed.doomed !== undefined ? `<br>${doomedHelp(unit)}` : '';
   return weakness + cleanup.join('') + protections.join('') + promise + flame + doomed;
 }
 
 function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
   if (card.kind !== 'creature') return pieceGlyph(card);
-  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo', '', unitStatusHelp(unit, 'vertigo')) : ''}${unit.bleedOn !== undefined ? effectIcon('bleed', '', unitStatusHelp(unit, 'bleed')) : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? '<span class="effect-icon" title="Condenada: se destruye al final del primer turno propio iniciado después de quedar condenada; otro daño letal la destruye antes." aria-label="Condenada">☠</span>' : ''}` : '';
+  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo', '', unitStatusHelp(unit, 'vertigo')) : ''}${unit.bleedOn !== undefined ? effectIcon('bleed', '', unitStatusHelp(unit, 'bleed')) : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? `<span class="effect-icon" title="${escape(doomedHelp(unit))}" aria-label="Condenada">☠</span>` : ''}` : '';
   const marks = unit ? [unit.weakenUntil?.base !== undefined && 'Merma de Fuerza', unit.weakenUntil?.move !== undefined && 'Lastre del Umbral', unit.weakenUntil?.mental !== undefined && 'Velo Opresor', unit.weakenUntil?.physical !== undefined && 'Filo Embotado', unit.fractured && 'Marca de Fractura', unit.warded && 'Amparo Onírico', unit.mirrorAttack && 'Espejo del Agravio', unit.resBonus && 'Piel de Piedra'].filter(Boolean).map(name => `<span class="effect-icon" title="${name}" aria-label="${name}">✦</span>`).join('') : '';
   return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque impreso ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit && equippedItems(unit).length ? `<span class="equipped-mark" title="${escape(equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', '))}">◇</span>` : ''}${statuses || marks ? `<span class="unit-status">${statuses}${marks}</span>` : ''}</span>`;
 }
@@ -265,7 +269,7 @@ function board(): string {
       const valid = !needsType && actions.some(action => needsSource ? action.source === cell : action.cell === cell || (unit && (action.target === unit.card.uid || (action.type === 'opportunity' && action.unit === unit.card.uid))));
       const isSelected = Boolean(unit && unit.card.uid === selectedUnit) || castSource === cell;
       const zone = r === 0 ? 'Retaguardia Sur' : r === 3 ? 'Retaguardia Norte' : r === 1 ? 'Vanguardia Sur' : 'Vanguardia Norte';
-      const statuses = unit ? [unit.stunUntil !== undefined ? `Vértigo: ${unitStatusHelp(unit, 'vertigo')}` : '', unit.bleedOn !== undefined ? `Hemorragia: ${unitStatusHelp(unit, 'bleed')}` : '', unit.resPenalty ? `Hendidura ${unit.resPenalty}: ${effectHelp.rend}` : ''].filter(Boolean) : [];
+      const statuses = unit ? [unit.stunUntil !== undefined ? `Vértigo: ${unitStatusHelp(unit, 'vertigo')}` : '', unit.bleedOn !== undefined ? `Hemorragia: ${unitStatusHelp(unit, 'bleed')}` : '', unit.resPenalty ? `Hendidura ${unit.resPenalty}: ${effectHelp.rend}` : '', unit.printed?.doomed !== undefined ? doomedHelp(unit) : ''].filter(Boolean) : [];
       const tracked = unit && unit.owner === game!.active && !game!.pending && ['move', 'combat'].includes(game!.phase);
       const ready = tracked && available.some(a => a.unit === unit.card.uid && a.type === (game!.phase === 'move' ? 'move' : 'attack'));
       const status = tracked ? ready ? game!.phase === 'move' ? 'Puede mover' : 'Puede atacar' : unit.stunUntil !== undefined ? 'Vértigo' : game!.phase === 'move' && unit.moved ? 'Ya movió' : game!.phase === 'combat' && unit.attacked ? 'Ya atacó' : 'No disponible' : '';
