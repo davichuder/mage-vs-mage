@@ -253,9 +253,11 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
   const data = new FormData(form);
-  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as BatchConfig['gamesPerPair'], seed: Number(data.get('seed')), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+  const seed = data.get('seed');
+  const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as BatchConfig['gamesPerPair'], seed: Number(seed), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
   try { batchAttempts(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
   if (storedBatchId && !confirm('¿Iniciar otra tanda? Si el navegador permite guardar, se reemplazará la última tanda guardada.')) return;
+  if (seed === '') config.seed = crypto.getRandomValues(new Uint32Array(1))[0];
   run({ type: 'start', config, expected: storedBatchId });
 });
 resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
