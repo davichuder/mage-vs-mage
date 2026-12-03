@@ -13,6 +13,7 @@
     <label>Procesos simultáneos<select class="select" name="workers"><option value="">Automático</option></select></label>
     <div class="actions"><button class="btn btn-primary" type="submit">Iniciar simulación</button><button class="btn" type="button" id="cancel" disabled>Cancelar</button><button class="btn" type="button" id="resume" hidden>Continuar</button><button class="btn" type="button" id="clear-results" disabled>Limpiar resultados</button></div>
   </form>
+  <p id="setup-preview" aria-live="polite"></p>
   <p id="worker-plan"></p>
   <section aria-labelledby="progress-title"><h2 id="progress-title">Progreso</h2>
     <div class="progress-heading"><label for="progress">Avance de la tanda</label><span id="progress-percent">0 %</span></div>
