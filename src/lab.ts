@@ -4,7 +4,7 @@ import type { BotDifficulty } from './game/bots.ts';
 import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
-import { starterResults, observations, orientPair, pooledObservations, pooledGames, renderTopCards } from './game/lab-data.ts';
+import { starterResults, observations, orientPair, pooledObservations, pooledGames, progressPercent, renderTopCards } from './game/lab-data.ts';
 import { createCharts } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, receive, requestCancel } from './game/batch-session.ts';
@@ -24,7 +24,7 @@ for (let count = 1; count <= availableThreads; count++) workers.add(new Option(S
 el('#worker-plan').textContent = `Hilos disponibles según el navegador: ${availableThreads}.`;
 const side = el<HTMLSelectElement>('#side'), starts = el<HTMLSelectElement>('#starts');
 const viewFilter = el<HTMLElement>('#view-filter'), positionFilter = el<HTMLElement>('#position-filter');
-const status = el<HTMLElement>('#status'), counts = el<HTMLElement>('#counts'), current = el<HTMLElement>('#current');
+const status = el<HTMLElement>('#status'), current = el<HTMLElement>('#current');
 const results = el<HTMLElement>('#results'), failures = el<HTMLElement>('#failures'), progress = el<HTMLProgressElement>('#progress');
 const charts = createCharts(results);
 let comparisonKey = '';
@@ -41,6 +41,7 @@ for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.ad
 botB.value = 'medium';
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
 let batch: LabBatch | undefined, loading = true, memoryOnly = false;
+let batchWorkers: number | undefined;
 let storedBatchId: string | undefined;
 const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
 const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
@@ -140,7 +141,12 @@ function render() {
   const records = session.records;
   const count = (kind: string) => records.filter(record => record.status === kind).length;
   progress.max = session.total || 1; progress.value = records.length;
-  counts.textContent = `Configuradas: ${session.total} · Procesadas: ${records.length} · Completadas: ${count('completed')} · Fallidas: ${count('failed')} · Limitadas: ${count('limited')} · Canceladas: ${count('cancelled')}`;
+  el('#progress-percent').textContent = progressPercent(records.length, session.total);
+  for (const [id, value] of Object.entries({ processed: records.length, completed: count('completed'), failed: count('failed'), total: session.total, limited: count('limited'), cancelled: count('cancelled') })) el(`#count-${id}`).textContent = String(value);
+  el('#batch-seed').textContent = batch ? String(batch.config.seed) : '—';
+  el('#batch-matchups').textContent = batch ? batch.config.bots ? batch.config.bots.map(label).join(' / ') : 'Todos los enfrentamientos' : '—';
+  el('#batch-size').textContent = batch ? String(batch.config.gamesPerPair) : '—';
+  el('#batch-workers').textContent = !session.running || batchWorkers === undefined ? '—' : String(batchWorkers);
   const incompatible = !!batch && !supportsLabRevision(batch.revision);
   status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida${memoryOnly ? ' (sin guardar)' : ''}: ${session.problem}` : session.cancelling ? `Cancelando simulación; conservando resultados procesados${memoryOnly ? ' sin guardar' : ''}.` : session.running ? memoryOnly ? 'Simulación en curso (sin guardar). Se perderá al recargar.' : 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : memoryOnly ? 'Resultados sin guardar. Se perderán al recargar y no se pueden reanudar.' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
   current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed}${session.snapshot ? ` · turno ${session.snapshot.turns}, acciones ${session.snapshot.actions}` : ''}` : '';
@@ -187,6 +193,7 @@ function restore(saved?: SavedLab, running = false, volatile = false) {
   memoryOnly = volatile;
   if (!volatile) storedBatchId = saved?.batch.id;
   batch = saved?.batch;
+  batchWorkers = undefined;
   session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
   timedGames = timedTurns = 0;
   for (const record of session.records) countTimed(record);
@@ -229,7 +236,7 @@ function run(command: LabCommand) {
       if (worker !== instance) return;
       if (data.type === 'error') { stop(data.error); return; }
       if (data.type === 'ready') {
-        restore(data.saved, true, data.memoryOnly); segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
+        restore(data.saved, true, data.memoryOnly); batchWorkers = data.workers; segmentStarted = performance.now(); segmentFirstIndex = session.records.length;
         timingTimer = setInterval(renderTiming, 1000); armTimeout(instance); render(); return;
       }
       if (data.type === 'result') countTimed(data.record);

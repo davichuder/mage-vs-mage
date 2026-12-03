@@ -29,7 +29,13 @@
 .filters .select { width: 180px; max-width: 100%; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lab .progress { width: 100%; height: 10px; }
-.lab #status, .lab #counts, .lab #current { margin-top: 10px; }
+.progress-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.lab [aria-labelledby="progress-title"] h3 { margin: 20px 0 10px; font-weight: 700; }
+.progress-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; }
+.progress-card { min-width: 0; padding: 14px; border: 1px solid var(--color-base-300); border-radius: var(--radius-box); background: var(--color-base-200); }
+.progress-card .stat-title, .progress-card .stat-value { white-space: normal; overflow-wrap: anywhere; }
+.progress-card .stat-value { font-size: 1.35rem; }
+.lab #status, .lab #current, .lab #timing-note { margin-top: 10px; }
 .lab .scroll { overflow-x: auto; margin: 14px 0 24px; }
 .lab table { min-width: 720px; }
 .lab th, .lab td { white-space: nowrap; }
