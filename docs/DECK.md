@@ -10,7 +10,7 @@ Each duel samples one shared 60-card recipe from 156 playable designs, then inde
 
 Half the selected designs in each kind have two copies and half have three. The spell roster comprises C04, M03 and S03–S45. Historical designs are excluded from sampling but supported historical IDs remain available to explicit recipes; the original ordered recipe remains available for replay.
 
-The deck reference shows the starting composition and counts during a match, not the shuffled order or private hands. The catalog lists all 198 reference entries, marking 156 current and 42 historical, with independent family and kind filters.
+During a match, **Mi mazo** shows the shared starting composition and copy counts, not the shuffled order, current piles or private hands. **Mazo** opens the full catalog on the home screen and during a match. It lists all 198 reference entries, marking 156 current and 42 historical. Both views have independent family and kind filters.
 
 Planificador (E35) opens its chain only if the first attack hits. Each follow-up targets a new legal target; a dodge consumes that target, but the chain can continue if another unvisited target is legal.
 

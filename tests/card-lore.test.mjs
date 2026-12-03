@@ -4,13 +4,13 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
 test('card reference preserves rules and presents origin and closed lore', async () => {
-  const app = { innerHTML: '', querySelector: () => null, addEventListener() {} };
+  const app = { innerHTML: '', querySelector: () => null, listeners: {}, addEventListener(type, callback) { this.listeners[type] = callback; } };
   let sheet;
   globalThis.document = {
     querySelector: s => s === '#app' ? app : s === '#reference-dialog' ? sheet : null,
     addEventListener() {},
     createElement: () => (sheet = {
-      setAttribute() {}, showModal() {},
+      setAttribute() {}, showModal() {}, remove() {},
       addEventListener(type, callback) { this.listeners[type] = callback; },
       listeners: {},
       set innerHTML(html) {
@@ -38,12 +38,12 @@ test('card reference preserves rules and presents origin and closed lore', async
     load(url, context, next) {
       if (url.endsWith('/src/style.css')) return { format: 'module', source: '', shortCircuit: true };
       if (!url.endsWith('/src/main.ts')) return next(url, context);
-      const source = readFileSync(new URL(url), 'utf8') + '\nexport const referenceForTest = () => cardReference(CARDS.C01); export const deckForTest = showDeck;';
+      const source = readFileSync(new URL(url), 'utf8') + '\nexport const referenceForTest = () => cardReference(CARDS.C01); export const deckForTest = showDeck; export const headerForTest = header; export const matchForTest = () => { game = { players: [{ hand: [{ id: "H01" }], deck: [{ id: "H01" }], grave: [], exile: [] }, {}] }; initialDeck = ["C01", "C01", "M02"]; };';
       return { format: 'module', source: stripTypeScriptTypes(source), shortCircuit: true };
     },
   });
   try {
-    const { referenceForTest, deckForTest } = await import('../src/main.ts');
+    const { referenceForTest, deckForTest, headerForTest, matchForTest } = await import('../src/main.ts');
     const html = referenceForTest();
     assert.match(html, /Guardián de Materia/);
     assert.match(html, /Movimiento terrestre/);
@@ -68,6 +68,33 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.match(kappa, /Origen:<\/b> Folclore japonés/);
     assert.match(kappa, /<summary>Lore<\/summary>/);
     assert.doesNotMatch(kappa, /Con 3–5, elige un efecto válido/);
+
+    assert.match(headerForTest(), /data-deck[^>]*>Mazo<\/button>/);
+    assert.doesNotMatch(headerForTest(), /data-my-deck/);
+    assert.match(headerForTest(true), /data-deck[^>]*>Mazo<\/button>/);
+    assert.match(headerForTest(true), /class="btn btn-ghost btn-sm" data-my-deck>Mi mazo<\/button>/);
+    matchForTest();
+    const click = dataset => app.listeners.click({ target: { closest: () => ({ dataset }) }, preventDefault() {} });
+    click({ myDeck: '' });
+    assert.match(sheet.innerHTML, /Mi mazo/);
+    assert.equal(sheet.articles.length, 2);
+    assert.match(sheet.innerHTML, /Guardián de Materia[\s\S]*?2 copias/);
+    assert.match(sheet.innerHTML, /1 copia(?:<|\s)/);
+    assert.doesNotMatch(sheet.innerHTML, /data-piece="H01"/);
+    const deckBody = sheet.buttons.find(button => button.dataset.familyFilter === 'body');
+    sheet.listeners.click({ target: deckBody });
+    assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body')));
+    const deckKind = sheet.buttons.find(button => button.dataset.kindFilter === 'creature');
+    sheet.listeners.click({ target: deckKind });
+    assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
+    click({ deck: '' });
+    assert.equal(sheet.articles.length, 198);
+    const kind = sheet.buttons.find(button => button.dataset.kindFilter === 'creature');
+    sheet.listeners.click({ target: kind });
+    const family = sheet.buttons.find(button => button.dataset.familyFilter === 'body');
+    sheet.listeners.click({ target: family });
+    assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
+    assert.equal(sheet.count.textContent, `${sheet.articles.filter(article => !article.hidden).length} diseños`);
   } finally {
     hooks.deregister();
     delete globalThis.document;
