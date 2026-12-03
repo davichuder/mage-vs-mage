@@ -9,7 +9,7 @@
     <label>Enfrentamientos<select class="select" name="mode"><option value="all">Todos los enfrentamientos</option><option value="pair">Elegir dos bots</option></select></label>
     <label>Bot A<select class="select" name="botA" disabled></select></label><label>Bot B<select class="select" name="botB" disabled></select></label>
     <label>Intentos por configuración inicial<select class="select" name="size"></select></label>
-    <label>Semilla<input class="input" name="seed" type="number" min="0" max="4294967295" step="1" value="1" required></label>
+    <label>Semilla<input class="input" name="seed" type="number" min="0" max="4294967295" step="1" placeholder="Automática si se deja vacía"></label>
     <label>Procesos simultáneos<select class="select" name="workers"><option value="">Automático</option></select></label>
     <div class="actions"><button class="btn btn-primary" type="submit">Iniciar simulación</button><button class="btn" type="button" id="cancel" disabled>Cancelar</button><button class="btn" type="button" id="resume" hidden>Continuar</button><button class="btn" type="button" id="clear-results" disabled>Limpiar resultados</button></div>
   </form>
