@@ -6,7 +6,7 @@ import { pieceGlyph } from './game/pieces.ts';
 import { publicZone } from './game/public-zones.ts';
 import type { AttackType, CardId } from './game/cards.ts';
 import type { CardDefinition } from './game/catalog.ts';
-import { createLiveGame, legalActions, decisionOwner, equippedItems, unitById, coordinate, remainingRes, row } from './game/engine.ts';
+import { createLiveGame, legalActions, decisionOwner, equippedItems, attackDamage, unitById, coordinate, remainingRes, row } from './game/engine.ts';
 import type { Game, Owner, Action, Effect, Roll, Unit } from './game/engine.ts';
 import { automaticAction, privateHandOwner, privateInsight, nextViewer } from './game/session.ts';
 import { BOT_DIFFICULTIES, chooseBotAction, mediumObservation } from './game/bots.ts';
@@ -112,8 +112,8 @@ function icon(kind: 'attack' | 'move' | 'blocked' | 'heart' | 'sword' | 'brain' 
   return `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[kind]}</svg>`;
 }
 
-function effectIcon(effect: Effect, detail = ''): string {
-  const label = `${effectNames[effect]}: ${effectHelp[effect]}${detail ? ` ${detail}` : ''}`;
+function effectIcon(effect: Effect, detail = '', description = effectHelp[effect]): string {
+  const label = `${effectNames[effect]}: ${description}${detail ? ` ${detail}` : ''}`;
   return `<span class="effect-icon" data-effect-icon="${effect}" title="${escape(label)}" aria-label="${escape(label)}">${icon(effect)}${detail ? `<b>${escape(detail)}</b>` : ''}</span>`;
 }
 
@@ -123,16 +123,73 @@ function cardStats(card: CardDefinition): string {
 }
 
 function cardEffects(card: CardDefinition): string {
-  const effects: Effect[] = card.kind === 'creature' || card.kind === 'equipment'
-    ? card.attack === 'physical' ? ['push', 'bleed', 'rend'] : card.kind === 'equipment' ? ['push', 'bleed', 'rend', 'vertigo', 'amnesia', 'delirium'] : ['vertigo', 'amnesia', 'delirium'] : [];
-  return effects.length ? `<details class="card-effects"><summary>Efectos de ataque y condiciones</summary><p>Con 3–5, elige un efecto válido: físicos contra criaturas; Vértigo contra criaturas; Amnesia o Delirio contra el Mago. Un 6 es crítico, sin efecto normal.</p>${effects.map(effect => `<p><b>${effectNames[effect]}.</b> ${effectHelp[effect]}</p>`).join('')}</details>` : '';
+  if (card.kind !== 'creature') return '';
+  if (card.attackEffect) {
+    const conditions: Record<Effect, string> = {
+      anchor: 'Requiere una criatura enemiga objetivo que sobreviva al daño.',
+      push: 'Requiere una criatura objetivo superviviente sin inmunidad y una casilla libre hacia su Retaguardia.',
+      bleed: 'Requiere una criatura objetivo superviviente sin inmunidad a Hemorragia.',
+      rend: 'Requiere una criatura objetivo superviviente.',
+      vertigo: 'Requiere una criatura objetivo superviviente sin inmunidad a Vértigo.',
+      amnesia: 'Requiere atacar al Mago enemigo y que tenga cartas en la mano.',
+      delirium: 'Requiere atacar al Mago enemigo.',
+      overstimulate: 'Se aplica al atacante si sobrevive.', bloodlust: 'Se aplica al atacante si sobrevive.',
+      'purifying-flame': 'El atacante debe sobrevivir con al menos 3 RES y no tener Llama purificadora activa.',
+      guard: 'Se aplica al atacante si sobrevive.', scapegoat: 'Se aplica al atacante si sobrevive.',
+      'knights-promise': 'Se aplica al atacante si sobrevive.', spotlight: 'Se aplica al atacante si sobrevive.',
+      'false-promise': 'El atacante debe sobrevivir y no estar Condenado.',
+    };
+    return `<details class="card-effects"><summary>Efectos de ataque y condiciones</summary><p>Con 4–5: ${effectNames[card.attackEffect]}. Requiere un ataque no esquivado que no sea repetición de cadena y que la partida continúe; el atacante debe sobrevivir. ${conditions[card.attackEffect]} Un 6 es crítico, sin efecto impreso.</p><p>${effectHelp[card.attackEffect]}</p></details>`;
+  }
+  const effects: Effect[] = card.attack === 'physical' ? ['push', 'bleed', 'rend'] : ['vertigo', 'amnesia', 'delirium'];
+  return `<details class="card-effects"><summary>Efectos de ataque y condiciones</summary><p>Con 3–5, elige un efecto válido: físicos contra criaturas; Vértigo contra criaturas; Amnesia o Delirio contra el Mago. Un 6 es crítico, sin efecto normal.</p>${effects.map(effect => `<p><b>${effectNames[effect]}.</b> ${effectHelp[effect]}</p>`).join('')}</details>`;
+}
+
+function unitAttack(unit: Unit): string {
+  const card = CARD_BY_ID[unit.card.id];
+  const types: AttackType[] = equippedItems(unit).some(item => item.id === 'H02') ? ['physical', 'mental'] : [card.attack!];
+  const values = types.map(type => {
+    const damage = attackDamage(unit, undefined, type, false);
+    return `${types.length > 1 ? `ataque ${type === 'physical' ? 'físico' : 'mental'}: ` : ''}físico: ${damage.physical}, mental: ${damage.mental}`;
+  });
+  return `ATK normal sin objetivo (${values.join(' · ')}), antes de defensas y evasión${unit.mirrorAttack ? '; Espejo del Agravio: el ATK base depende del objetivo' : ''}.`;
+}
+
+function statusDeadline(unit: Unit, deadline: number): string {
+  const turns = game!.players[unit.owner].turns;
+  return game!.active === unit.owner && deadline <= turns && game!.phase !== 'discard'
+    ? 'hasta la limpieza de este turno' : 'hasta la limpieza de su próximo turno propio';
+}
+
+function unitStatusHelp(unit: Unit, effect: 'vertigo' | 'bleed'): string {
+  return effect === 'vertigo'
+    ? `Impide moverse, atacar y dar oportunidad ${statusDeadline(unit, unit.stunUntil!)}.`
+    : `Causa 1 de daño en su próximo movimiento voluntario durante el turno indicado, incluso Astral; no se acumula: ${statusDeadline(unit, unit.bleedOn!)} o hasta que se mueva en ese turno.`;
+}
+
+function printedStatuses(unit: Unit): string {
+  const weakNames = { base: 'Merma de Fuerza', move: 'Lastre del Umbral', mental: 'Velo Opresor', physical: 'Filo Embotado' } as const;
+  const weakness = (Object.keys(weakNames) as (keyof typeof weakNames)[]).filter(key => unit.weakenUntil?.[key] !== undefined)
+    .map(key => `<br>${weakNames[key]}: ${statusDeadline(unit, unit.weakenUntil![key]!)}`).join('');
+  const printed = unit.printed;
+  if (!printed) return weakness;
+  const cleanup = (['anchor', 'overstimulate', 'bloodlust'] as const).filter(effect => printed[effect] !== undefined)
+    .map(effect => `<br>${effectNames[effect]} activo: ${statusDeadline(unit, printed[effect]!)}${effect === 'bloodlust' ? ' o hasta el primer ataque ordinario' : ''}`);
+  const protections = (['guard', 'scapegoat', 'knights-promise', 'spotlight'] as const).filter(effect => printed[effect] !== undefined)
+    .map(effect => `<br>${effectNames[effect]} activo: hasta el inicio del próximo turno propio${effect === 'spotlight' ? '' : ' o hasta consumirse'}`);
+  const promiseNow = printed['false-promise'] !== undefined && game!.active === unit.owner && printed['false-promise'] <= game!.players[unit.owner].turns;
+  const promise = printed['false-promise'] !== undefined ? `<br>Falsa promesa activa: hasta el final de ${promiseNow ? 'este turno' : 'su próximo turno propio'} o hasta consumirse` : '';
+  const flame = printed['purifying-flame'] ? `<br>Llama purificadora activa: ${printed['purifying-flame']} inicio(s) de turno propio restantes` : '';
+  const doomedNow = printed.doomed !== undefined && game!.active === unit.owner && printed.doomed <= game!.players[unit.owner].turns;
+  const doomed = printed.doomed !== undefined ? `<br>Condenada: se destruye al final de ${doomedNow ? 'este turno' : 'su próximo turno propio'}, salvo destrucción anterior` : '';
+  return weakness + cleanup.join('') + protections.join('') + promise + flame + doomed;
 }
 
 function cardToken(card: CardDefinition, owner?: Owner, unit?: Unit): string {
   if (card.kind !== 'creature') return pieceGlyph(card);
-  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo') : ''}${unit.bleedOn !== undefined ? effectIcon('bleed') : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? '<span class="effect-icon" title="Condenada: se destruye al final del primer turno propio iniciado después de quedar condenada; otro daño letal la destruye antes." aria-label="Condenada">☠</span>' : ''}` : '';
+  const statuses = unit ? `${unit.stunUntil !== undefined ? effectIcon('vertigo', '', unitStatusHelp(unit, 'vertigo')) : ''}${unit.bleedOn !== undefined ? effectIcon('bleed', '', unitStatusHelp(unit, 'bleed')) : ''}${unit.resPenalty ? effectIcon('rend', '−' + unit.resPenalty) : ''}${unit.printed?.bloodlust !== undefined ? effectIcon('bloodlust') : ''}${unit.printed?.['purifying-flame'] ? effectIcon('purifying-flame', String(unit.printed['purifying-flame'])) : ''}${(['guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'] as const).filter(effect => unit.printed?.[effect] !== undefined).map(effect => effectIcon(effect)).join('')}${unit.printed?.doomed !== undefined ? '<span class="effect-icon" title="Condenada: se destruye al final del primer turno propio iniciado después de quedar condenada; otro daño letal la destruye antes." aria-label="Condenada">☠</span>' : ''}` : '';
   const marks = unit ? [unit.weakenUntil?.base !== undefined && 'Merma de Fuerza', unit.weakenUntil?.move !== undefined && 'Lastre del Umbral', unit.weakenUntil?.mental !== undefined && 'Velo Opresor', unit.weakenUntil?.physical !== undefined && 'Filo Embotado', unit.fractured && 'Marca de Fractura', unit.warded && 'Amparo Onírico', unit.mirrorAttack && 'Espejo del Agravio', unit.resBonus && 'Piel de Piedra'].filter(Boolean).map(name => `<span class="effect-icon" title="${name}" aria-label="${name}">✦</span>`).join('') : '';
-  return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit && equippedItems(unit).length ? `<span class="equipped-mark" title="${escape(equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', '))}">◇</span>` : ''}${statuses || marks ? `<span class="unit-status">${statuses}${marks}</span>` : ''}</span>`;
+  return `<span class="unit-token ${owner === undefined ? 'owner-neutral' : `owner-${owner}`} ">${owner === undefined ? '' : `<span class="unit-owner">${owner === 0 ? 'Sur' : 'Norte'}</span>`}${pieceGlyph(card)}<span class="unit-family">${glyph(card)}</span><span class="unit-values"><span title="Ataque impreso ${card.attack === 'mental' ? 'mental' : 'físico'}">${icon(card.attack === 'mental' ? 'brain' : 'sword')}<b>${card.atk}</b></span><span title="Resistencia restante">${icon('heart')}<b>${unit ? remainingRes(unit) : card.res}</b></span></span>${unit && equippedItems(unit).length ? `<span class="equipped-mark" title="${escape(equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', '))}">◇</span>` : ''}${statuses || marks ? `<span class="unit-status">${statuses}${marks}</span>` : ''}</span>`;
 }
 
 function cardFace(card: CardDefinition, owner?: Owner): string {
@@ -146,7 +203,7 @@ function cardOrigin(card: CardDefinition): string {
 
 function cardReference(card: CardDefinition, owner?: Owner): string {
   const lore = CARD_LORE[card.id];
-  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cardOrigin(card)}${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.text)}</p>${Object.values(CARDS).includes(card as typeof CARDS[keyof typeof CARDS]) ? cardEffects(card) : ''}${lore ? `<details class="card-effects"><summary>Lore</summary><p>${escape(lore)}</p></details>` : ''}`;
+  return `<div class="inspector-heading">${cardToken(card, owner)}<div><span class="family-label">${glyph(card)}${names[card.family]}</span><h3>${escape(card.name)}</h3></div></div>${cardOrigin(card)}${cost(card)}<div class="inspector-stats">${cardStats(card)}</div><p>${escape(card.attackEffect ? card.text.replace(', si corresponde.', ' (consulta las condiciones).') : card.text)}</p>${card.kind === 'creature' && (Object.hasOwn(CARDS, card.id) || card.attackEffect) ? cardEffects(card) : ''}${lore ? `<details class="card-effects"><summary>Lore</summary><p>${escape(lore)}</p></details>` : ''}`;
 }
 
 function header(inMatch = false): string {
@@ -208,11 +265,11 @@ function board(): string {
       const valid = !needsType && actions.some(action => needsSource ? action.source === cell : action.cell === cell || (unit && (action.target === unit.card.uid || (action.type === 'opportunity' && action.unit === unit.card.uid))));
       const isSelected = Boolean(unit && unit.card.uid === selectedUnit) || castSource === cell;
       const zone = r === 0 ? 'Retaguardia Sur' : r === 3 ? 'Retaguardia Norte' : r === 1 ? 'Vanguardia Sur' : 'Vanguardia Norte';
-      const statuses = unit ? [unit.stunUntil !== undefined ? `Vértigo: ${effectHelp.vertigo}` : '', unit.bleedOn !== undefined ? `Hemorragia: ${effectHelp.bleed}` : '', unit.resPenalty ? `Hendidura ${unit.resPenalty}: ${effectHelp.rend}` : ''].filter(Boolean) : [];
+      const statuses = unit ? [unit.stunUntil !== undefined ? `Vértigo: ${unitStatusHelp(unit, 'vertigo')}` : '', unit.bleedOn !== undefined ? `Hemorragia: ${unitStatusHelp(unit, 'bleed')}` : '', unit.resPenalty ? `Hendidura ${unit.resPenalty}: ${effectHelp.rend}` : ''].filter(Boolean) : [];
       const tracked = unit && unit.owner === game!.active && !game!.pending && ['move', 'combat'].includes(game!.phase);
       const ready = tracked && available.some(a => a.unit === unit.card.uid && a.type === (game!.phase === 'move' ? 'move' : 'attack'));
       const status = tracked ? ready ? game!.phase === 'move' ? 'Puede mover' : 'Puede atacar' : unit.stunUntil !== undefined ? 'Vértigo' : game!.phase === 'move' && unit.moved ? 'Ya movió' : game!.phase === 'combat' && unit.attacked ? 'Ya atacó' : 'No disponible' : '';
-      const label = `${coordinate(cell)}, ${zone}${unit ? `, ${card!.name}, ${game!.players[unit.owner].name}, ATK ${card!.atk}, RES restante ${remainingRes(unit)}${equippedItems(unit).length ? `, armamento: ${equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', ')}` : ''}${statuses.length ? `, ${statuses.join(', ')}` : ''}${status ? `, ${status}` : ''}` : ', libre'}${valid ? ', objetivo disponible' : ''}`;
+      const label = `${coordinate(cell)}, ${zone}${unit ? `, ${card!.name}, ${game!.players[unit.owner].name}, ${unitAttack(unit)}, RES restante ${remainingRes(unit)}${equippedItems(unit).length ? `, armamento: ${equippedItems(unit).map(item => CARD_BY_ID[item.id].name).join(', ')}` : ''}${statuses.length ? `, ${statuses.join(', ')}` : ''}${status ? `, ${status}` : ''}` : ', libre'}${valid ? ', objetivo disponible' : ''}`;
       squares += `<button class="board-cell ${(r + col) % 2 ? 'dark-cell' : ''} ${valid ? `legal-cell ${game!.phase === 'combat' ? 'attack-target' : 'move-target'}` : ''} ${isSelected ? 'selected-cell' : ''} ${tracked ? ready ? 'ready-unit' : 'spent-unit' : ''}" data-cell="${cell}" data-focus-key="cell-${cell}" aria-label="${escape(label)}" aria-pressed="${isSelected}">
         <span class="coordinate">${coordinate(cell)}</span>${status ? `<span class="unit-availability" title="${escape(status)}">${icon(!ready ? 'blocked' : game!.phase === 'move' ? 'move' : 'attack')}<span>${status}</span></span>` : ''}${unit ? `${cardToken(card!, unit.owner, unit)}<span class="unit-name">${escape(card!.name)}</span>` : valid ? '<span class="destination-mark" aria-hidden="true"></span>' : ''}</button>`;
     }
@@ -343,7 +400,7 @@ function commandPanel(): string {
     const piece = unitById(state, selectedUnit);
     const card = instance ? CARD_BY_ID[instance.id] : piece ? CARD_BY_ID[piece.card.id] : undefined;
     if (card) {
-      content = `<div class="inspector ${card.family}">${instance ? `<h3>${escape(card.name)}</h3>` : cardReference(card, piece?.owner)}${piece ? `<p class="unit-detail">${coordinate(piece.cell)} · ${escape(state.players[piece.owner].name)}<br>RES restante: ${remainingRes(piece)}${equippedItems(piece).length ? `<br>Armamento: ${escape(equippedItems(piece).map(item => CARD_BY_ID[item.id].name).join(', '))}` : ''}${piece.moved ? ' · Ya se movió' : ''}${piece.attacked ? ' · Ya atacó' : ''}${piece.stunUntil !== undefined ? '<br>Vértigo activo' : ''}${piece.bleedOn !== undefined ? '<br>Hemorragia activa' : ''}${piece.resPenalty ? `<br>Hendidura: −${piece.resPenalty} RES máxima` : ''}</p>` : ''}</div>`;
+      content = `<div class="inspector ${card.family}">${instance ? `<h3>${escape(card.name)}</h3>` : cardReference(card, piece?.owner)}${piece ? `<p class="unit-detail">${coordinate(piece.cell)} · ${escape(state.players[piece.owner].name)}<br>RES restante: ${remainingRes(piece)}<br>${unitAttack(piece)}${equippedItems(piece).length ? `<br>Armamento: ${escape(equippedItems(piece).map(item => CARD_BY_ID[item.id].name).join(', '))}` : ''}${piece.moved ? ' · Ya se movió' : ''}${piece.attacked ? ' · Ya atacó' : ''}${piece.stunUntil !== undefined ? `<br>Vértigo activo: ${statusDeadline(piece, piece.stunUntil)}` : ''}${piece.bleedOn !== undefined ? `<br>Hemorragia activa: ${statusDeadline(piece, piece.bleedOn)} o hasta que se mueva en ese turno` : ''}${piece.resPenalty ? `<br>Hendidura: −${piece.resPenalty} RES máxima` : ''}${printedStatuses(piece)}</p>` : ''}</div>`;
       let candidates = selectionActions();
       if (instance && card.kind === 'spell' && state.phase === 'deploy' && candidates.length && castSource === undefined) {
         content += '<p class="instruction">Elige una casilla libre resaltada de tu Retaguardia como origen del hechizo.</p>';
