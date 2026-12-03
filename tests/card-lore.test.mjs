@@ -38,18 +38,34 @@ test('card reference preserves rules and presents origin and closed lore', async
     load(url, context, next) {
       if (url.endsWith('/src/style.css')) return { format: 'module', source: '', shortCircuit: true };
       if (!url.endsWith('/src/main.ts')) return next(url, context);
-      const source = readFileSync(new URL(url), 'utf8') + '\nexport const referenceForTest = () => cardReference(CARDS.C01); export const deckForTest = showDeck; export const headerForTest = header; export const matchForTest = () => { game = { players: [{ hand: [{ id: "H01" }], deck: [{ id: "H01" }], grave: [], exile: [] }, {}] }; initialDeck = ["C01", "C01", "M02"]; };';
+      const source = readFileSync(new URL(url), 'utf8') + '\nexport const referenceForTest = (id = "C01") => cardReference(CARD_BY_ID[id]); export const unitForTest = (unit, active = 0, turns = 2, phase = "combat") => { game = { mode: "hotseat", active, phase, players: [{ name: "Sur", turns, hand: [] }, { name: "Norte", turns, hand: [] }], units: [unit], log: [] }; selectedUnit = unit.card.uid; return commandPanel(); }; export const deckForTest = showDeck; export const headerForTest = header; export const matchForTest = () => { game = { players: [{ hand: [{ id: "H01" }], deck: [{ id: "H01" }], grave: [], exile: [] }, {}] }; initialDeck = ["C01", "C01", "M02"]; };';
       return { format: 'module', source: stripTypeScriptTypes(source), shortCircuit: true };
     },
   });
   try {
-    const { referenceForTest, deckForTest, headerForTest, matchForTest } = await import('../src/main.ts');
+    const { referenceForTest, unitForTest, deckForTest, headerForTest, matchForTest } = await import('../src/main.ts');
     const html = referenceForTest();
     assert.match(html, /Guardián de Materia/);
     assert.match(html, /Movimiento terrestre/);
     assert.match(html, /Con 3–5, elige un efecto válido/);
     assert.match(html, /<p><b>Origen:<\/b> Universo de Mage vs\. Mage<\/p>/);
     assert.match(html, /<details class="card-effects"><summary>Lore<\/summary><p>Los guardianes de Materia prestan juramento[^<]+<\/p><\/details>/);
+    const printed = referenceForTest('N01');
+    assert.match(printed, /Con 4–5[^<]*Anclaje/);
+    assert.match(printed, /6[^<]*crítico/);
+    assert.doesNotMatch(printed, /elige un efecto válido/);
+    const unit = { card: { id: 'C01', uid: 'u' }, owner: 0, cell: 6, bornOn: 0, damage: 0, resPenalty: 0, moved: false, attacked: false, equipment: { id: 'E02', uid: 'e' }, extraEquipment: [{ id: 'E18', uid: 'm' }], stunUntil: 3, bleedOn: 3 };
+    const selected = unitForTest(unit);
+    assert.match(selected, /ATK normal[^<]*físico: 2[^<]*mental: 1/);
+    assert.match(selected, /antes de[^<]*defensas/i);
+    assert.match(selected, /Vértigo activo[^<]*próximo turno propio/);
+    assert.match(selected, /Hemorragia activa[^<]*próximo turno propio/);
+    assert.match(unitForTest(unit, 0, 3), /Vértigo activo[^<]*este turno/);
+    assert.match(unitForTest({ ...unit, moved: true, equipment: { id: 'E31', uid: 'e' }, extraEquipment: [] }), /ATK normal[^<]*físico: 2[^<]*mental: 1/);
+    assert.match(unitForTest({ ...unit, equipment: { id: 'H02', uid: 'e' }, extraEquipment: [] }), /ataque físico[^<]*físico: 1[^<]*mental: 0[\s\S]*ataque mental[^<]*físico: 0[^<]*mental: 1/i);
+    assert.match(unitForTest({ ...unit, mirrorAttack: true }), /sin objetivo[^<]*depende del objetivo/i);
+    assert.match(unitForTest({ ...unit, printed: { guard: 3, anchor: 3, 'purifying-flame': 0 } }), /Anclaje[^<]*próximo turno propio[\s\S]*Guardia[^<]*inicio del próximo turno propio/);
+    assert.doesNotMatch(unitForTest({ ...unit, printed: { 'purifying-flame': 0 } }), /Llama purificadora activa/);
     deckForTest();
     assert.match(sheet.innerHTML, /Kappa/);
     assert.match(sheet.innerHTML, /Botas de Marcha/);
