@@ -1,0 +1,56 @@
+name: Reportar un bug
+description: Contanos sobre un problema que encontraste en el juego.
+body:
+  - type: markdown
+    attributes:
+      value: Este reporte es público. No incluyas datos personales ni información privada.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área afectada
+      description: Si sabés cuál es, elegí el área más relacionada con el problema.
+      options:
+        - Jugabilidad
+        - Controles
+        - Interfaz
+        - Otra
+    validations:
+      required: false
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Pasos para reproducirlo
+      description: Contanos qué hiciste para encontrar el problema.
+      placeholder: "Ejemplo ficticio: Elegí un hechizo y presioná el botón para lanzarlo."
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Qué pasó
+      description: Describí lo que ocurrió.
+      placeholder: "Ejemplo ficticio: El hechizo no aparece."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qué esperabas que pasara
+      description: Describí lo que esperabas que ocurriera.
+      placeholder: "Ejemplo ficticio: El hechizo aparece al lanzarlo."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Capturas o video
+      description: Si querés, agregá capturas o un video que ayuden a entender el problema.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Entorno
+      description: Si puede ayudar, contanos qué navegador y dispositivo usabas.
+    validations:
+      required: false
