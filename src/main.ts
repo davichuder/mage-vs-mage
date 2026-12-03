@@ -150,7 +150,7 @@ function cardReference(card: CardDefinition, owner?: Owner): string {
 }
 
 function header(inMatch = false): string {
-  return `<header class="topbar"><a class="brand" href="#" data-home>${glyph()}<span>Mage <i>vs.</i> Mage<small>Out of your mind</small></span></a><nav aria-label="Menú principal"><button class="btn btn-ghost btn-sm" data-deck>Mazo</button><button class="btn btn-ghost btn-sm" data-rules>Reglamento</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-restart>Reiniciar</button><button class="btn btn-ghost btn-sm" data-exit>Salir</button>' : '<span class="local-note">Partida local · v0.1</span>'}</nav></header>`;
+  return `<header class="topbar"><a class="brand" href="#" data-home>${glyph()}<span>Mage <i>vs.</i> Mage<small>Out of your mind</small></span></a><nav aria-label="Menú principal"><button class="btn btn-ghost btn-sm" data-deck>Mazo</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-my-deck>Mi mazo</button>' : ''}<button class="btn btn-ghost btn-sm" data-rules>Reglamento</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-restart>Reiniciar</button><button class="btn btn-ghost btn-sm" data-exit>Salir</button>' : '<span class="local-note">Partida local · v0.1</span>'}</nav></header>`;
 }
 
 function startScreen(): string {
@@ -647,13 +647,13 @@ function showRules(): void {
     <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p><p>El catálogo de cartas está en el botón Mazo, separado de estas reglas.</p><a class="btn" href="${rulebook}" download>Descargar reglamento actual v05</a> <a class="btn" href="${historicalRulebook}" download>Descargar reglamento histórico v04</a>`);
 }
 
-function showDeck(): void {
+function showDeck(myDeck = false): void {
   const live = new Set(LIVE_CARDS.map(card => card.id));
-  const roster = Object.values(CARD_BY_ID).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const roster = Object.values(CARD_BY_ID).filter(card => !myDeck || initialDeck.includes(card.id as CardId)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const kinds = { creature: 'Criatura', spell: 'Hechizo', equipment: 'Equipamiento' } as const;
   const kindIcon = (kind: keyof typeof kinds) => `<span aria-hidden="true">${kind === 'creature' ? '♟' : kind === 'spell' ? '✦' : '⚔'}</span>`;
   const deck = game ? [...new Set(initialDeck)].map(id => `<p>${escape(CARD_BY_ID[id].name)} · ${initialDeck.filter(card => card === id).length} copias</p>`).join('') : '<p>Se sortea al comenzar cada duelo.</p>';
-  dialog('Mazo · catálogo de cartas', `<h3>Mazo inicial</h3><p>Ambos usan la misma composición de 60 cartas: 10 equipamientos, 15 hechizos y 35 criaturas. Se muestran las copias iniciales, nunca el orden ni las manos.</p>${deck}<h3>Inventario de cartas</h3><p>198 fichas de referencia: 156 diseños vigentes y 42 históricos.</p><div aria-label="Filtros del catálogo">${(['body', 'mind', 'hybrid'] as const).map(family => `<button class="btn btn-sm" type="button" data-family-filter="${family}" aria-pressed="true">${glyph({ family } as CardDefinition)} ${names[family]}</button>`).join('')}${(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => `<button class="btn btn-sm" type="button" data-kind-filter="${kind}" aria-pressed="true">${kindIcon(kind)} ${kinds[kind]}</button>`).join('')}</div><p data-catalog-count></p><div data-catalog-list>${roster.map(card => `<article class="reference-card ${card.family}" data-family="${card.family}" data-kind="${card.kind}"><p>${live.has(card.id as CardId) ? 'Vigente' : 'Histórica'}</p>${cardReference(card)}</article>`).join('')}</div>`);
+  dialog(myDeck ? 'Mi mazo · composición inicial' : 'Mazo · catálogo de cartas', `${myDeck ? '<p>Composición inicial compartida, sin orden ni manos.</p>' : `<h3>Mazo inicial</h3><p>Ambos usan la misma composición de 60 cartas: 10 equipamientos, 15 hechizos y 35 criaturas. Se muestran las copias iniciales, nunca el orden ni las manos.</p>${deck}<h3>Inventario de cartas</h3><p>198 fichas de referencia: 156 diseños vigentes y 42 históricos.</p>`}<div aria-label="Filtros del catálogo">${(['body', 'mind', 'hybrid'] as const).map(family => `<button class="btn btn-sm" type="button" data-family-filter="${family}" aria-pressed="true">${glyph({ family } as CardDefinition)} ${names[family]}</button>`).join('')}${(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => `<button class="btn btn-sm" type="button" data-kind-filter="${kind}" aria-pressed="true">${kindIcon(kind)} ${kinds[kind]}</button>`).join('')}</div><p data-catalog-count></p><div data-catalog-list>${roster.map(card => `<article class="reference-card ${card.family}" data-family="${card.family}" data-kind="${card.kind}"><p>${live.has(card.id as CardId) ? 'Vigente' : 'Histórica'}</p>${cardReference(card)}${myDeck ? `<p>${initialDeck.filter(id => id === card.id).length} ${initialDeck.filter(id => id === card.id).length === 1 ? 'copia' : 'copias'}</p>` : ''}</article>`).join('')}</div>`);
   const sheet = document.querySelector<HTMLDialogElement>('#reference-dialog')!;
   const update = () => {
     const families = new Set([...sheet.querySelectorAll<HTMLButtonElement>('[data-family-filter][aria-pressed="true"]')].map(button => button.dataset.familyFilter));
@@ -719,7 +719,7 @@ app.addEventListener('submit', event => {
   if (event.target.reportValidity()) start('hotseat');
 });
 app.addEventListener('click', event => {
-  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-pause],[data-spectator-step]');
+  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-my-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-pause],[data-spectator-step]');
   if (!element) return;
   event.preventDefault();
   if ('start' in element.dataset) {
@@ -731,6 +731,7 @@ app.addEventListener('click', event => {
   if ('setupBack' in element.dataset || ('home' in element.dataset && !game)) { localSetup = false; botSetup = false; spectatorSetup = false; render(); return; }
   if ('rules' in element.dataset) { showRules(); return; }
   if ('deck' in element.dataset) { showDeck(); return; }
+  if ('myDeck' in element.dataset && game) { showDeck(true); return; }
   if ('infoCard' in element.dataset) {
     const card = CARD_BY_ID[element.dataset.infoCard!];
     if (card) dialog(`Información · ${card.name}`, cardReference(card, game ? privateHandOwner(game, viewer) : undefined));
