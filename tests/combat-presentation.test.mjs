@@ -12,11 +12,12 @@ const hooks = registerHooks({
     if (!url.endsWith('/src/main.ts')) return next(url, context);
     const source = readFileSync(new URL(url), 'utf8') + `
 export const referenceForProbe = id => cardReference(CARD_BY_ID[id]);
-export const boardForProbe = state => { game = state; return board(); };`;
+export const boardForProbe = state => { game = state; return board(); };
+export const composedForProbe = (state, uid) => { game = state; selectedUnit = uid; return board() + commandPanel(); };`;
     return { format: 'module', source: stripTypeScriptTypes(source), shortCircuit: true };
   },
 });
-const { boardForProbe, referenceForProbe } = await import('../src/main.ts');
+const { boardForProbe, composedForProbe, referenceForProbe } = await import('../src/main.ts');
 hooks.deregister();
 
 test('board accessible name tracks the affected owner deadline and cleanup', () => {
@@ -40,6 +41,40 @@ test('board accessible name tracks the affected owner deadline and cleanup', () 
   const after = label();
   assert.doesNotMatch(after, /Vértigo|Hemorragia/);
   assert.match(after, /Hendidura 1/);
+});
+
+test('doomed deadline agrees across board and inspector until the creature is removed', () => {
+  let state = createGame('hotseat');
+  state.phase = 'combat'; state.active = 1;
+  state.players[0].turns = 2; state.players[1].turns = 2;
+  const unit = makeUnit({ id: 'C01', uid: 'doomed' }, 0, 6, 0);
+  unit.printed = { doomed: 3 }; unit.resPenalty = 1;
+  const healthy = makeUnit({ id: 'C01', uid: 'healthy' }, 0, 7, 0);
+  state.units = [unit, healthy];
+  const cell = (html, number) => html.match(new RegExp(`<button[^>]*data-cell="${number}"[\\s\\S]*?</button>`))[0];
+  const check = deadline => {
+    const html = composedForProbe(state, 'doomed');
+    const doomedCell = cell(html, 6);
+    const text = `Condenada: se destruye al final de ${deadline}, salvo destrucción anterior`;
+    assert.ok(html.includes(`<br>${text}`), 'inspector deadline');
+    assert.ok(doomedCell.includes(`title="${text}" aria-label="Condenada"`), 'skull title');
+    assert.ok(doomedCell.match(/aria-label="([^"]+)"/)[1].includes(text), 'cell accessible name');
+    assert.match(doomedCell, /Hendidura 1/);
+    assert.doesNotMatch(cell(html, 7), /Condenada|☠/);
+    assert.doesNotMatch(composedForProbe(state, 'healthy'), /<br>Condenada:/);
+  };
+  check('su próximo turno propio');
+  state.active = 0; state.players[0].turns = 3;
+  check('este turno');
+  state = applyAction(state, { type: 'end' });
+  assert.equal(state.phase, 'discard');
+  check('este turno');
+  state = applyAction(state, { type: 'end' });
+  assert.equal(state.units.some(piece => piece.card.uid === 'doomed'), false);
+  const after = composedForProbe(state, 'healthy');
+  assert.doesNotMatch(cell(after, 6), /Condenada|☠/);
+  assert.doesNotMatch(cell(after, 7), /Condenada|☠/);
+  assert.doesNotMatch(after, /<br>Condenada:/);
 });
 
 test('printed effect descriptions explain concrete eligibility and criticals', () => {
