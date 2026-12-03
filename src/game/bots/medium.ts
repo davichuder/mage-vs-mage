@@ -161,7 +161,7 @@ function utility(action: Action, view: MediumObservation): number {
   return 0;
 }
 
-export function chooseMediumAction(observation: MediumObservation, rng: Rng): Action | undefined {
+export function chooseMediumAction(observation: MediumObservation, rng: Rng, revealedChain = true): Action | undefined {
   const groups = new Map<string, { action: Action; weight: number }[]>();
   for (const action of observation.actions) {
     const key = action.type === 'play' ? `play:${action.card}` : action.type === 'attack' ? `attack:${action.unit}:${action.target}` :
@@ -171,7 +171,34 @@ export function chooseMediumAction(observation: MediumObservation, rng: Rng): Ac
   }
   const buckets = [...groups.values()];
   if (!buckets.length) return undefined;
-  const bucket = weighted(buckets, items => Math.max(...items.map(item => item.weight)), rng);
+  let sample = 0;
+  let bucket = weighted(buckets, items => Math.max(...items.map(item => item.weight)), () => (sample = rng()));
+  const attacks = buckets.filter(items => items[0].action.type === 'attack');
+  const attacker = observation.units.find(unit => unit.card.uid === attacks[0]?.[0].action.unit);
+  const targets = attacks.map(items => observation.units.find(unit => unit.card.uid === items[0].action.target));
+  const firstAttack = buckets.indexOf(attacks[0]);
+  const weight = (items: typeof bucket) => Math.max(...items.map(item => item.weight));
+  // Only compare single-channel direct hits where the active chain and resolved loss are unambiguous.
+  if (revealedChain && bucket[0].action.type === 'attack' && observation.pending?.kind === 'chain' && observation.chain?.nextRoll === 6 &&
+      attacks.length > 1 && attacker && equippedItems(attacker).length === 1 && equippedItems(attacker)[0].id === 'E20' &&
+      attacks.every((items, i) => buckets[firstAttack + i] === items && items.length === 1 &&
+        items[0].action.unit === attacker.card.uid && items[0].action.attackType === attacks[0][0].action.attackType &&
+        targets[i] && !targets[i]!.printed && equippedItems(targets[i]!).every(item => item.id === 'E01' || item.id === 'E30'))) {
+    const scores = attacks.map((items, i) => {
+      const action = items[0].action;
+      const target = targets[i]!;
+      const repeat = action.target === observation.pending!.target;
+      const hit = attackDamage(attacker, target, action.attackType!, !repeat, repeat ? observation.chain!.repeats + 1 : 0);
+      return Math.min(remainingRes(target), incomingDamage(target, hit.physical + hit.mental));
+    });
+    if (Math.max(...scores) > Math.min(...scores)) {
+      const attackWeight = attacks.reduce((sum, items) => sum + weight(items), 0);
+      const totalWeight = buckets.reduce((sum, items) => sum + weight(items), 0);
+      const prefixWeight = buckets.slice(0, firstAttack).reduce((sum, items) => sum + weight(items), 0);
+      attacks.forEach((items, i) => { items[0].weight *= 1 + scores[i]; });
+      bucket = weighted(attacks, weight, () => Math.min(Math.max((sample * totalWeight - prefixWeight) / attackWeight, 0), 1 - Number.EPSILON));
+    }
+  }
   return bucket.length === 1 ? bucket[0].action : weighted(bucket, item => item.weight, rng).action;
 }
 

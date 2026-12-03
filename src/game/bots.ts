@@ -20,7 +20,7 @@ export type BotDifficulty = typeof BOT_DIFFICULTIES[number]['id'];
 const decisionAdapters: Record<BotDifficulty, (game: Game, rng: Rng) => Action | undefined> = {
   easy: (game, rng) => chooseEasyAction(botObservation(game), rng),
   'easy-guided': (game, rng) => rng() < (game.phase === 'combat' ? 0.72 : 0.32)
-    ? chooseMediumAction(mediumObservation(game), rng) : chooseEasyAction(botObservation(game), rng),
+    ? chooseMediumAction(mediumObservation(game), rng, false) : chooseEasyAction(botObservation(game), rng),
   medium: (game, rng) => chooseMediumAction(mediumObservation(game), rng),
   hard: (game, rng) => chooseHardAction(mediumObservation(game), rng),
   'very-hard': (game, rng) => chooseVeryHardAction(mediumObservation(game), rng),
