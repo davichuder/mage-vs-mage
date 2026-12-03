@@ -1,31 +1,61 @@
 name: Proponer una mejora
-description: Comparte una propuesta de mejora para el proyecto.
+description: Compartí una propuesta de mejora para el juego.
 body:
   - type: textarea
     id: current-gap
     attributes:
       label: Qué falta hoy
-      description: Describe qué falta actualmente.
+      description: Contanos qué falta o qué problema encontraste.
     validations:
       required: true
   - type: textarea
     id: desired-outcome
     attributes:
-      label: Qué queremos recuperar
-      description: Describe qué queremos recuperar.
+      label: Qué te gustaría que cambie
+      description: Contanos qué resultado te gustaría lograr.
     validations:
       required: true
   - type: textarea
-    id: verification
+    id: expected-value
     attributes:
-      label: Cómo comprobamos que funciona
-      description: Describe cómo comprobar el resultado.
+      label: Valor esperado
+      description: Contanos a quiénes beneficiaría el cambio y cómo.
     validations:
       required: true
-  - type: input
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área del juego
+      description: Elegí el área más relacionada con tu propuesta.
+      options:
+        - Jugabilidad
+        - Controles
+        - Interfaz
+        - Otra
+    validations:
+      required: false
+  - type: textarea
+    id: verification
+    attributes:
+      label: Criterios de aceptación
+      description: Contanos qué condiciones deberían cumplirse para dar la mejora por terminada.
+      placeholder: |
+        Ejemplo ficticio:
+        - [ ] Al elegir un hechizo, se muestra su nombre en pantalla.
+        - [ ] Al cambiar de hechizo, el nombre mostrado se actualiza.
+    validations:
+      required: true
+  - type: textarea
+    id: suggested-solution
+    attributes:
+      label: Solución sugerida
+      description: Si tenés alguna idea, compartila; no hace falta diseñar la implementación.
+    validations:
+      required: false
+  - type: textarea
     id: reference
     attributes:
-      label: Referencia
-      description: Añade una referencia si la tienes.
+      label: Referencias o evidencia
+      description: Si querés, agregá ejemplos, enlaces o archivos adjuntos.
     validations:
       required: false
