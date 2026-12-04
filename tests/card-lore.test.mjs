@@ -10,7 +10,7 @@ test('card reference preserves rules and presents origin and closed lore', async
     querySelector: s => s === '#app' ? app : s === '#reference-dialog' ? sheet : null,
     addEventListener() {},
     createElement: () => (sheet = {
-      setAttribute() {}, showModal() {}, remove() {},
+      setAttribute() {}, showModal() { this.open = true; }, remove() { this.removed = true; },
       addEventListener(type, callback) { this.listeners[type] = callback; },
       listeners: {},
       set innerHTML(html) {
@@ -123,6 +123,56 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.equal(family.pressed, 'false');
     assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
     assert.equal(sheet.count.textContent, `${sheet.articles.filter(article => !article.hidden).length} diseños`);
+    click({ rules: '' });
+    assert.equal(sheet.open, true);
+    assert.match(sheet.innerHTML, /Reglas del duelo/);
+    const effectSvg = id => {
+      const found = sheet.innerHTML.match(new RegExp(`<span class="effect-icon" data-effect-icon="${id}" title="[^"]*" aria-label="([^"]+)">(<svg[^>]*>.*?</svg>)`));
+      assert.ok(found, `missing rendered icon ${id}`);
+      return { label: found[1], svg: found[2] };
+    };
+    const namedEffects = [
+      ['purifying-flame', 'Llama purificadora'], ['guard', 'Guardia'], ['scapegoat', 'Chivo expiatorio'],
+      ['knights-promise', 'Promesa de los Caballeros'], ['spotlight', 'Centro de atención'], ['false-promise', 'Falsa promesa'],
+    ];
+    const heart = '<path d="M12 21 3 12C-3 4 7-1 12 6c5-7 15-2 9 6Z"/>';
+    assert.ok(html.includes(heart));
+    assert.match(effectSvg('push').svg, /<path d="M3 8h10M3 12h13M3 16h10m1-9 5 5-5 5"\/>/);
+    assert.equal(effectSvg('anchor').svg, effectSvg('overstimulate').svg);
+    const shapes = namedEffects.map(([id, name]) => {
+      const { label, svg } = effectSvg(id);
+      assert.ok(label.startsWith(`${name}: `));
+      assert.match(svg, /viewBox="0 0 24 24"[^>]*aria-hidden="true"/);
+      assert.ok(!svg.includes(heart) && !svg.includes('undefined'));
+      return svg;
+    });
+    assert.equal(new Set(shapes).size, namedEffects.length);
+    assert.match(sheet.innerHTML, /20 de Vida y 20 de Cordura/);
+    assert.match(sheet.innerHTML, /ATK[^<]*ataque[^<]*RES[^<]*Resistencia/i);
+    assert.match(sheet.innerHTML, /Vanguardia[^<]*centro[^<]*Retaguardia[^<]*detrás/i);
+    assert.match(sheet.innerHTML, /adyacente[^<]*no en diagonal/i);
+    assert.match(sheet.innerHTML, /Materia y Foco[^<]*recursos[^<]*pagar[^<]*cartas/i);
+    assert.match(sheet.innerHTML, /1 de Vida o Cordura[^<]*2 de daño aplicado a esa misma barra/i);
+    assert.match(sheet.innerHTML, /0 de RES[^<]*destruida[^<]*no necesita[^<]*negativ/i);
+    assert.match(sheet.innerHTML, /movimiento normal que empieza en (?:una )?Vanguardia[^<]*adyacente[^<]*casilla inicial/i);
+    assert.match(sheet.innerHTML, /por ejemplo[^<]*mueve[^<]*al lado[^<]*misma Vanguardia[^<]*enemig[oa][^<]*adyacente[^<]*casilla inicial[^<]*oportunidad/i);
+    assert.match(sheet.innerHTML, /1 de Vida o Cordura[\s\S]*2 de daño aplicado[\s\S]*0[\s\S]*duelo termina[\s\S]*curación posterior de 2[^<]*no lo revive/i);
+    assert.match(sheet.innerHTML, /1 de RES[\s\S]*2 de daño aplicado[\s\S]*destruida[\s\S]*curación posterior de 2[^<]*no la revive/i);
+    assert.match(sheet.innerHTML, /Antes de la primera etapa[\s\S]*protecciones[\s\S]*Llama purificadora[\s\S]*Delirio[\s\S]*Roba una carta[\s\S]*primera etapa es Recarga/i);
+    assert.match(sheet.innerHTML, /primer jugador[^<]*sexta carta[^<]*antes de Recarga/i);
+    assert.match(sheet.innerHTML, /Oportunidad es una reacción[^<]*antes de[^<]*movimiento normal[^<]*Vanguardia[^<]*adyacente/i);
+    assert.match(sheet.innerHTML, /defensor elige[^<]*una sola[^<]*automáticamente[^<]*1–2[^<]*falla[^<]*3–6[^<]*1 de daño[^<]*ataque normal/i);
+    assert.match(sheet.innerHTML, /destruida[^<]*no completa el movimiento[^<]*Astral[^<]*diagonal[^<]*pasar junto/i);
+    assert.match(sheet.innerHTML, /Llama purificadora[\s\S]*Delirio[\s\S]*robar/);
+    assert.match(sheet.innerHTML, /evasión[\s\S]*defensas[\s\S]*reacciones[\s\S]*efecto/i);
+    assert.match(sheet.innerHTML, /descarta hasta tener como máximo 7 cartas[\s\S]*condenadas[\s\S]*Corazón de Tarasca[\s\S]*Falsa promesa[\s\S]*victoria[\s\S]*rival/i);
+    assert.match(sheet.innerHTML, /Orden de un ataque[\s\S]*victoria[\s\S]*efecto válido[\s\S]*recuperaciones pendientes[\s\S]*Reencarnación[\s\S]*cadena/i);
+    assert.match(sheet.innerHTML, /mazo vacío[^<]*1 de Cordura/i);
+    assert.match(sheet.innerHTML, /Recarga[\s\S]*Desguazar[\s\S]*Despliegue[\s\S]*Maniobra[\s\S]*Combate[\s\S]*Limpieza/);
+    assert.doesNotMatch(sheet.innerHTML, /<a\b|\bdownload\b|reglamento (?:actual|histórico) v0[45]/i);
+    assert.match(sheet.innerHTML, /aria-label="Cerrar"/);
+    sheet.listeners.close();
+    assert.equal(sheet.removed, true);
   } finally {
     hooks.deregister();
     delete globalThis.document;
