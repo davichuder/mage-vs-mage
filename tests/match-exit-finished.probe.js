@@ -23,6 +23,7 @@ async (page, base = 'http://127.0.0.1:5175') => {
     await click('[data-spectator-step]');
     await p.clock.runFor(1500);
     await click('[data-restart]');
+    await p.getByRole('dialog', { name: '¿Reiniciar la partida?' }).getByRole('button', { name: 'Reiniciar partida' }).click();
     await p.locator('[data-spectator-speed]').selectOption('50');
 
     const victory = p.locator('.victory-panel');
