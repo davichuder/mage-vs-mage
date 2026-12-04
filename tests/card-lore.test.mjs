@@ -67,6 +67,10 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.match(unitForTest({ ...unit, printed: { guard: 3, anchor: 3, 'purifying-flame': 0 } }), /Anclaje[^<]*próximo turno propio[\s\S]*Guardia[^<]*inicio del próximo turno propio/);
     assert.doesNotMatch(unitForTest({ ...unit, printed: { 'purifying-flame': 0 } }), /Llama purificadora activa/);
     deckForTest();
+    const assertFilterGroups = () => {
+      assert.match(sheet.innerHTML, /<fieldset[^>]*>\s*<legend>Tipo de carta<\/legend>[\s\S]*?data-kind-filter=[\s\S]*?<\/fieldset>\s*<fieldset[^>]*>\s*<legend>Categoría<\/legend>[\s\S]*?data-family-filter=[\s\S]*?<\/fieldset>/);
+    };
+    assertFilterGroups();
     assert.match(sheet.innerHTML, /Kappa/);
     assert.match(sheet.innerHTML, /Botas de Marcha/);
     assert.match(sheet.innerHTML, /data-piece="N01"/);
@@ -93,6 +97,8 @@ test('card reference preserves rules and presents origin and closed lore', async
     const click = dataset => app.listeners.click({ target: { closest: () => ({ dataset }) }, preventDefault() {} });
     click({ myDeck: '' });
     assert.match(sheet.innerHTML, /Mi mazo/);
+    assertFilterGroups();
+    assert.ok(sheet.buttons.every(button => button.pressed === 'true'));
     assert.equal(sheet.articles.length, 2);
     assert.match(sheet.innerHTML, /Guardián de Materia[\s\S]*?2 copias/);
     assert.match(sheet.innerHTML, /1 copia(?:<|\s)/);
@@ -102,13 +108,19 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body')));
     const deckKind = sheet.buttons.find(button => button.dataset.kindFilter === 'creature');
     sheet.listeners.click({ target: deckKind });
+    assert.equal(deckBody.pressed, 'false');
+    assert.equal(deckKind.pressed, 'false');
     assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
+    assert.equal(sheet.count.textContent, `${sheet.articles.filter(article => !article.hidden).length} diseños`);
     click({ deck: '' });
     assert.equal(sheet.articles.length, 198);
+    assert.ok(sheet.buttons.every(button => button.pressed === 'true'));
     const kind = sheet.buttons.find(button => button.dataset.kindFilter === 'creature');
     sheet.listeners.click({ target: kind });
     const family = sheet.buttons.find(button => button.dataset.familyFilter === 'body');
     sheet.listeners.click({ target: family });
+    assert.equal(kind.pressed, 'false');
+    assert.equal(family.pressed, 'false');
     assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
     assert.equal(sheet.count.textContent, `${sheet.articles.filter(article => !article.hidden).length} diseños`);
   } finally {

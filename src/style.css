@@ -287,6 +287,11 @@ progress::-webkit-progress-bar { background: #34434a; }
 .reference-sheet p, .reference-sheet li { font-size: 13px; line-height: 1.8; color: #c3cdce; }
 .reference-sheet ol { list-style: decimal; padding-left: 20px; }
 .reference-sheet ul { padding-left: 16px; list-style: disc; }
+.deck-filters { display: grid; gap: 16px; margin-block: 18px; }
+.deck-filters fieldset { min-width: 0; }
+.deck-filters legend { color: var(--color-primary); font-weight: 700; margin-bottom: 8px; }
+.deck-filters fieldset > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.deck-filters .btn[aria-pressed="true"] { border: 2px solid var(--color-primary); background: #3a3929; }
 .reference-card { border-top: 1px solid #536166; padding-top: 12px; margin-top: 14px; }
 .reference-card h4 { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
 .reference-card p { margin-top: 7px; }
