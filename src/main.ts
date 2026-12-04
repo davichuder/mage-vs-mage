@@ -684,6 +684,30 @@ function confirmExit(): void {
   cancelBotWorker();
 }
 
+function confirmRestart(): void {
+  const sheet = document.createElement('dialog');
+  sheet.className = 'modal';
+  sheet.setAttribute('aria-labelledby', 'restart-title');
+  sheet.setAttribute('aria-describedby', 'restart-warning');
+  sheet.innerHTML = `<div class="modal-box decision-sheet">
+    <h2 id="restart-title">¿Reiniciar la partida?</h2>
+    <p id="restart-warning">Se perderá el duelo actual.</p>
+    <form method="dialog" class="modal-action flex-wrap">
+      <button class="btn" value="cancel" autofocus>Cancelar</button>
+      <button class="btn btn-error" value="restart">Reiniciar partida</button>
+    </form>
+  </div>`;
+  sheet.addEventListener('close', () => {
+    sheet.remove();
+    if (sheet.returnValue === 'restart' && game) start(game.mode);
+    else scheduleBot();
+  }, { once: true });
+  document.body.append(sheet);
+  sheet.showModal();
+  clearTimeout(botTimer);
+  cancelBotWorker();
+}
+
 function dialog(title: string, contents: string): void {
   document.querySelector('#reference-dialog')?.remove();
   const sheet = document.createElement('dialog');
@@ -802,7 +826,7 @@ app.addEventListener('click', event => {
   if ('ready' in element.dataset && game && !shownRoll) { viewer = decisionOwner(game); render(); scheduleBot(); return; }
   if ('home' in element.dataset && !game) return;
   if ('restart' in element.dataset && game) {
-    if (game.phase === 'finished' || window.confirm('¿Reiniciar la partida? Se perderá el duelo actual.')) start(game.mode);
+    if (game.phase === 'finished') start(game.mode); else confirmRestart();
     return;
   }
   if (('exit' in element.dataset || 'home' in element.dataset) && game) {
