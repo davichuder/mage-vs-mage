@@ -79,6 +79,10 @@ test('independent S1/S2: Scrap funding and cleanup are separate immutable bounda
       assert.equal(game.players[1].sanity, sanity);
     }
     assert.deepEqual(legalActions(game), [{ type: 'end' }]);
+    assert.deepEqual(automaticAction(game), { type: 'end' });
+    game = applyAction(game, { type: 'end' }, () => { throw Error('cleanup RNG'); });
+    assert.equal(game.phase, 'end-turn');
+    assert.equal(game.active, 0);
     assert.equal(automaticAction(game), undefined);
     game.players[0].matter = 6;
     game.units[0].stunUntil = game.players[0].turns;

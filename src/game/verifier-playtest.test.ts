@@ -47,7 +47,10 @@ test('independent playtest: Scrap, healing and mandatory single choices are neve
   assert.deepEqual(automaticAction(next), { type: 'end' });
   next.players[0].hand = [{ id: 'C04', uid: 'heal' }];
   assert.equal(automaticAction(applyAction(next, { type: 'end' })), undefined);
-  for (const phase of ['recharge', 'discard', 'finished'] as const) assert.equal(automaticAction(fixture(phase)), undefined);
+  for (const phase of ['recharge', 'end-turn', 'finished'] as const) assert.equal(automaticAction(fixture(phase)), undefined);
+  const cleanup = fixture('discard');
+  cleanup.players[0].hand = Array.from({ length: 8 }, (_, i) => ({ id: 'C01', uid: `discard-${i}` }));
+  assert.equal(automaticAction(cleanup), undefined);
   const effect = fixture('combat');
   effect.pending = { kind: 'effect', owner: 0, target: 'mage-1', attackType: 'mental' };
   effect.players[1].hand = [];

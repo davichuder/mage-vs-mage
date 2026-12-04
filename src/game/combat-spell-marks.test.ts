@@ -24,7 +24,7 @@ function cast(id: CardId) {
 test('S20 reduces base attack until the victim completes combat', () => {
   let game = cast('S20');
   assert.equal(attackDamage(game.units[1], undefined, 'physical', false).physical, 1);
-  for (let i = 0; i < 4; i++) game = applyAction(game, { type: 'end' }, () => assert.fail('turn consumed RNG'));
+  for (let i = 0; i < 5; i++) game = applyAction(game, { type: 'end' }, () => assert.fail('turn consumed RNG'));
   assert.equal(game.active, 1);
   game = applyAction(game, { type: 'recharge', choice: 'both' });
   for (let i = 0; i < 3; i++) game = applyAction(game, { type: 'end' });

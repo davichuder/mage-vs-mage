@@ -40,7 +40,7 @@ test('equal initial hands and independent decks; first player draws only their o
   assert.equal(game.players[0].health, 20); assert.equal(game.players[1].sanity, 20);
   assert.equal(game.players[0].matter + game.players[1].focus, 0);
   assert.notDeepEqual(game.players[0].deck.map(c => c.id), game.players[1].deck.map(c => c.id));
-  for (const type of ['recharge', 'end', 'end', 'end', 'end', 'end'] as const) game = applyAction(game, choose(game, type), seeded());
+  for (const type of ['recharge', 'end', 'end', 'end', 'end', 'end', 'end'] as const) game = applyAction(game, choose(game, type), seeded());
   assert.equal(game.players[0].hand.length, 6); assert.equal(game.players[1].hand.length, 6);
 });
 
@@ -183,7 +183,7 @@ test('Delirium refreshes to2, ticks only owner starts, and fatigue can end befor
   game = applyAction(game, choose(game, 'attack', a => a.unit === attacker.card.uid && a.target === 'mage-1'), rolls(4));
   game = applyAction(game, choose(game, 'effect', a => a.effect === 'delirium')); assert.equal(game.players[1].delirium, 2);
   game.players[1].sanity = 3;
-  game = applyAction(game, choose(game, 'end')); game = applyAction(game, choose(game, 'end')); assert.equal(game.players[1].sanity, 0); assert.equal(game.phase, 'finished'); assert.equal(game.winner, 0);
+  game = applyAction(game, choose(game, 'end')); game = applyAction(game, choose(game, 'end')); assert.equal(game.phase, 'end-turn'); game = applyAction(game, choose(game, 'end')); assert.equal(game.players[1].sanity, 0); assert.equal(game.phase, 'finished'); assert.equal(game.winner, 0);
 });
 
 test('Hendidura preserves damage, stacks and can destroy; push is forced without opportunity', () => {
@@ -224,6 +224,7 @@ test('cleanup forces chosen discards to7 and expires owner statuses without earl
   assert.equal(game.units[0].stunUntil, undefined); assert.equal(game.units[0].bleedOn, undefined);
   game = applyAction(game, choose(game, 'discard')); game = applyAction(game, choose(game, 'discard'));
   assert.equal(game.players[0].hand.length, 7); assert.equal(game.active, 0);
+  game = applyAction(game, choose(game, 'end')); assert.equal(game.phase, 'end-turn'); assert.equal(game.active, 0);
   game = applyAction(game, choose(game, 'end')); assert.equal(game.active, 1);
 });
 

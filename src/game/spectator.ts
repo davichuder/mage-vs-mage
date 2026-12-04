@@ -30,6 +30,8 @@ export function mayAdvance(spectator: boolean, paused: boolean, step: boolean): 
 
 export function commitTransition(game: Game, action: Action, stats: MatchStats, rng: Rng = Math.random): Game {
   const next = applyAction(game, action, rng);
-  trackTransition(stats, game, next, action);
+  if (!(game.phase === 'discard' && !game.pending && action.type === 'end')) {
+    trackTransition(stats, game, next, action);
+  }
   return next;
 }

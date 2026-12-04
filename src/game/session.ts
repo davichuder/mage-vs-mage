@@ -9,7 +9,7 @@ export function chooseRandomAction(game: Game, rng: Rng = Math.random): Action |
 export function automaticAction(game: Game): Action | undefined {
   const actions = legalActions(game);
   if (game.pending?.kind === 'opportunity' && actions.length === 1) return actions[0];
-  if (!game.pending && game.phase !== 'discard' && actions.length === 1 && actions[0].type === 'end') return actions[0];
+  if (!game.pending && game.phase !== 'end-turn' && actions.length === 1 && actions[0].type === 'end') return actions[0];
   return undefined;
 }
 

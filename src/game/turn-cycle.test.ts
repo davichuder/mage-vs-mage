@@ -33,6 +33,31 @@ test('cleanup retains control through mandatory discard until explicit end', () 
   assert.equal(game.turn, turn);
   assert.deepEqual(legalActions(game), [{ type: 'end' }]);
   game = applyAction(game, { type: 'end' });
+  assert.equal(game.phase, 'end-turn');
+  assert.equal(game.active, owner);
+  assert.equal(game.turn, turn);
+  assert.deepEqual(legalActions(game), [{ type: 'end' }]);
+  game = applyAction(game, { type: 'end' });
   assert.notEqual(game.active, owner);
   assert.equal(game.turn, turn + 1);
+});
+
+test('cleanup without a discard advances to a distinct final phase before the next draw', () => {
+  let game = createGame('hotseat');
+  const owner = game.active, other = owner === 0 ? 1 : 0;
+  const turn = game.turn, hand = game.players[other].hand.length;
+  game.phase = 'combat';
+  game.players[owner].matter = 8;
+  game = applyAction(game, { type: 'end' });
+  assert.equal(game.phase, 'discard');
+  assert.equal(game.players[owner].matter, 5);
+  game = applyAction(game, { type: 'end' });
+  assert.equal(game.phase, 'end-turn');
+  assert.equal(game.active, owner);
+  assert.equal(game.turn, turn);
+  assert.equal(game.players[other].hand.length, hand);
+  game = applyAction(game, { type: 'end' });
+  assert.equal(game.active, other);
+  assert.equal(game.turn, turn + 1);
+  assert.equal(game.players[other].hand.length, hand + 1);
 });

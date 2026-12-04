@@ -52,6 +52,8 @@ test('guard consumes on the first positive direct hit, not opportunity, and expi
   assert.equal(game.units[1].printed?.guard, 3);
   game.active = 0; game.phase = 'discard'; game.players[0].hand = [];
   hit = applyAction(game, { type: 'end' }, () => 0.5);
+  assert.equal(hit.phase, 'end-turn');
+  hit = applyAction(hit, { type: 'end' }, () => 0.5);
   assert.equal(hit.units[1].printed?.guard, undefined);
 });
 
@@ -105,8 +107,12 @@ test('false promise survives one lethal event; healing cannot avert end-of-turn 
   assert.equal(result.players[1].grave.length, 0);
   result.players[0].hand = []; result.phase = 'discard';
   result = applyAction(result, { type: 'end' }, () => 0.5);
+  assert.equal(result.phase, 'end-turn');
+  result = applyAction(result, { type: 'end' }, () => 0.5);
   result.units[1].damage = 0;
   result.phase = 'discard'; result.players[1].hand = [];
+  result = applyAction(result, { type: 'end' }, () => 0.5);
+  assert.equal(result.phase, 'end-turn');
   result = applyAction(result, { type: 'end' }, () => 0.5);
   assert.ok(!result.units.some(u => u.card.uid === 'target'));
   assert.equal(result.players[1].grave.filter(card => card.uid === 'target').length, 1);

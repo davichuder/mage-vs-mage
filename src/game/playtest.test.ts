@@ -77,7 +77,7 @@ test('empty optional phases advance without skipping recharge, plays, Scrap, dis
   assert.equal(session.automaticAction(game), undefined);
   game.players[0].hand = []; game.players[0].grave = [{ id: 'C01', uid: 'scrap' }]; game.phase = 'scrap';
   assert.equal(session.automaticAction(game), undefined);
-  game.phase = 'discard'; game.players[0].hand = [{ id: 'C01', uid: 'discard' }];
+  game.phase = 'discard'; game.players[0].hand = Array.from({ length: 8 }, (_, i) => ({ id: 'C01', uid: `discard-${i}` }));
   assert.equal(session.automaticAction(game), undefined);
   game.pending = { kind: 'effect', owner: 0, target: 'mage-1', attackType: 'mental' };
   assert.equal(session.automaticAction(game), undefined);

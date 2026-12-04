@@ -41,7 +41,10 @@ export function botObservation(game: Game): BotObservation {
 
 export function chooseBotAction(game: Game, difficulty: BotDifficulty, rng: Rng = Math.random): Action | undefined {
   if (!Object.hasOwn(decisionAdapters, difficulty)) throw new Error('Unsupported bot difficulty');
-  return decisionAdapters[difficulty](game, rng);
+  if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) return { type: 'end' };
+  // The final decision replaces the former completed-discard decision; retain its policy and RNG use.
+  const decisionGame = difficulty !== 'very-hard' && !game.pending && game.phase === 'end-turn' ? { ...game, phase: 'discard' as const } : game;
+  return decisionAdapters[difficulty](decisionGame, rng);
 }
 
 const knownCard = ({ uid, id }: CardInstance): CardInstance => ({ uid, id });

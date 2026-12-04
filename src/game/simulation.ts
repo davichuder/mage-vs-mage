@@ -85,6 +85,10 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
   try {
     while (current.phase !== 'finished') {
       if (options.shouldCancel?.()) return finish('cancelled');
+      if (!current.pending && current.phase === 'discard' && current.players[current.active].hand.length <= 7) {
+        current = applyAction(current, { type: 'end' }, rng);
+        continue;
+      }
       if (stats.actions >= maxActions) return finish('limited', 'Action limit reached');
       const bot = job.bots[decisionOwner(current)];
       // No fallback: results always measure the requested policy, or an explicit failure.

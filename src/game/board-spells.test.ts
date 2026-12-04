@@ -86,7 +86,7 @@ test('S33 swaps positions and owners, retaining gear, actions and relative statu
   assert.deepEqual([stats.summoned, stats.destroyed], [[0, 0], [0, 0]]);
 
   let advanced = next;
-  for (let i = 0; i < 4; i++) advanced = applyAction(advanced, { type: 'end' }, noRng);
+  for (let i = 0; i < 5; i++) advanced = applyAction(advanced, { type: 'end' }, noRng);
   advanced = applyAction(advanced, { type: 'recharge', choice: 'both' }, noRng);
   for (let i = 0; i < 3; i++) advanced = applyAction(advanced, { type: 'end' }, noRng);
   assert.equal(advanced.phase, 'combat');

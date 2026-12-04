@@ -1,5 +1,5 @@
-// Exercise presentation through the public createGame boundary.
-async page => {
+// Exercise presentation through the public createLiveGame boundary.
+async (page, base = 'http://127.0.0.1:5175') => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   for (const width of [375, 768, 1024, 1440]) {
     for (const reducedMotion of ['reduce', 'no-preference']) {
@@ -12,18 +12,18 @@ async page => {
             await p.clock.pauseAt(Date.now());
             await p.route(/\/src\/game\/engine\.ts(?:\?.*)?$/, async route => {
               const response = await route.fetch();
-              const source = (await response.text()).replace('export function createGame(', 'function originalCreateGame(');
+              const source = (await response.text()).replace('export function createLiveGame(', 'function originalCreateLiveGame(');
               await route.fulfill({ response, body: source + `
-export function createGame(mode, rng, names) {
+export function createLiveGame(mode, rng, names) {
   let seed = 321;
-  const game = originalCreateGame(mode, () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296), names);
+  const game = originalCreateLiveGame(mode, () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296), names);
   game.active = ${botTurn ? 1 : 0}; game.phase = 'combat'; game.units = []; game.rolls = [];
   const player = game.players[game.active];
   while (player.hand.length < 8) player.hand.push(player.deck.shift());
   return game;
 }` });
             });
-            await p.goto('http://127.0.0.1:5173');
+            await p.goto(`${base}/`);
             if (mode === 'hotseat') {
               await p.locator('[data-start="hotseat"]').click();
               await p.locator('#south-name').fill('South');
@@ -31,7 +31,7 @@ export function createGame(mode, rng, names) {
               await p.locator('[data-local-setup] button[type="submit"]').click();
               await p.locator('[data-ready]').click();
             } else { await p.locator('[data-start="bot"]').click(); await p.locator('[data-bot-setup] button[type="submit"]').click(); }
-            check(await p.locator('.phase-track li').count() === 6, 'six phases required');
+            check(await p.locator('.phase-track li').count() === 7, 'seven phases required');
             check(await p.locator('#decision-dialog').count() === 1, 'empty combat notice missing');
             await p.clock.runFor(1400);
             check(await p.locator('#decision-dialog').count() === 0, 'mandatory discard must precede cleanup notice');

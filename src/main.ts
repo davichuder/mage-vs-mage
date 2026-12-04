@@ -45,7 +45,6 @@ let spectatorStep = false;
 let spectatorDelay = 500;
 let stats: MatchStats | undefined;
 let phaseNotice = false;
-let cleanupNoticeComplete = false;
 let effectNotice = '';
 let attackTarget: string | undefined;
 let rollAnimation: ReturnType<typeof setInterval> | undefined;
@@ -53,7 +52,7 @@ let foreground = '';
 let returnFocusKey: string | undefined;
 
 const names = { body: 'Cuerpo', mind: 'Mente', hybrid: 'Híbrida' };
-const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', finished: 'Partida terminada' };
+const phaseNames = { recharge: 'Recarga', scrap: 'Desguazar', deploy: 'Despliegue', move: 'Maniobra', combat: 'Combate', discard: 'Limpieza', 'end-turn': 'Fin de turno', finished: 'Partida terminada' };
 const effectNames: Record<Effect, string> = { push: 'Empuje', bleed: 'Hemorragia', rend: 'Hendidura', amnesia: 'Amnesia', vertigo: 'Vértigo', delirium: 'Delirio', anchor: 'Anclaje', overstimulate: 'Sobreestimulación', bloodlust: 'Sed de sangre', 'purifying-flame': 'Llama purificadora', guard: 'Guardia', scapegoat: 'Chivo expiatorio', 'knights-promise': 'Promesa de los Caballeros', spotlight: 'Centro de atención', 'false-promise': 'Falsa promesa' };
 const effectHelp: Record<Effect, string> = {
   push: 'Desplaza una casilla hacia la Retaguardia de su dueño. No provoca oportunidad.',
@@ -418,13 +417,13 @@ function commandPanel(): string {
         if (!candidates.length) content += '<p class="unavailable">No tiene acciones disponibles en esta etapa. Revisa recursos, objetivos, Vértigo o el turno de invocación.</p>';
       }
     } else {
-      const hints = { scrap: 'Puedes desguazar una criatura de Cuerpo de tu cementerio.', deploy: 'Selecciona una carta de tu mano para invocarla, equiparla o lanzar un hechizo.', move: 'Selecciona una criatura propia para ver sus destinos legales.', combat: 'Selecciona una criatura propia para ver a quién puede atacar.', discard: player.hand.length > 7 ? `Elige ${player.hand.length - 7} carta(s) de tu mano para descartar.` : 'La limpieza está completa.', recharge: '', finished: '' };
+      const hints = { scrap: 'Puedes desguazar una criatura de Cuerpo de tu cementerio.', deploy: 'Selecciona una carta de tu mano para invocarla, equiparla o lanzar un hechizo.', move: 'Selecciona una criatura propia para ver sus destinos legales.', combat: 'Selecciona una criatura propia para ver a quién puede atacar.', discard: player.hand.length > 7 ? `Elige ${player.hand.length - 7} carta(s) de tu mano para descartar.` : 'La limpieza está completa.', 'end-turn': 'Confirma para finalizar tu turno.', recharge: '', finished: '' };
       content = `<h2>${phaseNames[state.phase]}</h2><p>${hints[state.phase]}</p><div class="quiet-sigil">${glyph(undefined, true)}</div>`;
     }
     const scrap = actions.filter(action => action.type === 'scrap');
     if (scrap.length) content += `<section class="card scrap-options" aria-label="Desguazar"><h3>Desguazar · +1 Materia</h3><p>Una vez por turno: exilia una criatura de Cuerpo de tu cementerio y gana 1 de Materia. La carta sale de la partida.</p>${scrap.map(action => actionButton(action, `Desguazar ${CARDS[player.grave.find(c => c.uid === action.card)!.id].name}`)).join('')}</section>`;
     const end = actions.find(action => action.type === 'end');
-    if (end && (state.phase !== 'discard' || cleanupNoticeComplete)) content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
+    if (end && state.phase !== 'discard') content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
   }
   const selected = player.hand.find(c => c.uid === selectedCard);
   const choosingSpell = !!selected && (selected.id === 'M04' || !!CARD_BY_ID[selected.id].recallKind || !!CARD_BY_ID[selected.id].pact) && castSource !== undefined;
@@ -463,10 +462,10 @@ function rollScreen(): string {
 function turnPanel(): string {
   const state = game!;
   const owner = decisionOwner(state);
-  const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete y después finaliza el turno.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
+  const hints = { recharge: 'Elige cómo recargar tu reserva.', scrap: 'Puedes desguazar una criatura de Cuerpo del cementerio.', deploy: 'Elige una carta disponible y después su casilla u objetivo.', move: 'Las criaturas marcadas «Puede mover» tienen destinos legales. Selecciona una y luego su destino.', combat: 'Las criaturas marcadas «Puede atacar» tienen objetivos. Selecciona una para atacar.', discard: 'Descarta hasta quedar con siete; la limpieza avanza sola.', 'end-turn': 'Finaliza el turno cuando quieras.', finished: 'El duelo terminó. Puedes iniciar otra partida.' };
   const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : state.pending.kind === 'insight' ? 'Resuelve la visión privada para continuar.' : state.pending.kind === 'chain' ? 'Decide si continúas la cadena.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
   const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
-  const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard'] as const;
+  const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard', 'end-turn'] as const;
   return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;
 }
 
@@ -530,7 +529,7 @@ function cancelTimers(): void {
   clearTimeout(botTimer); clearTimeout(rollTimer);
   cancelBotWorker();
   clearInterval(rollAnimation);
-  shownRoll = undefined; rollQueue = []; phaseNotice = false; cleanupNoticeComplete = false; effectNotice = '';
+  shownRoll = undefined; rollQueue = []; phaseNotice = false; effectNotice = '';
 }
 
 function cancelBotWorker(): void {
@@ -607,9 +606,9 @@ function perform(action: Action): void {
   try {
     const previousRolls = game.rolls?.length ?? 0;
     const previousLog = game.log.length;
+    const cleanup = !game.pending && game.phase === 'discard' && action.type === 'end';
     game = commitTransition(game, action, stats!);
-    if (spectator) spectatorStep = false;
-    if (game.phase !== 'discard') cleanupNoticeComplete = false;
+    if (spectator && !cleanup) spectatorStep = false;
     const prevented = game.log.slice(previousLog).some(entry => entry.effectPrevented);
     effectNotice = action.type === 'effect' && action.effect ? prevented ? 'Manta de Nemea previene el estado.' : `Efecto aplicado: ${effectNames[action.effect]}. ${effectHelp[action.effect]}` : '';
     if (!spectator && game.pending?.kind === 'opportunity') {
@@ -631,13 +630,13 @@ function scheduleBot(): void {
   clearTimeout(botTimer);
   if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'hotseat' && viewer === undefined)) return;
   if (!mayAdvance(spectator, spectatorPaused, spectatorStep)) return;
-  if (!spectator && !game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7 && !cleanupNoticeComplete) {
+  if (!spectator && !game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
     phaseNotice = true;
     const expectedGame = game;
     render();
     botTimer = setTimeout(() => {
       if (game !== expectedGame || shownRoll) return;
-      phaseNotice = false; cleanupNoticeComplete = true; render(); scheduleBot();
+      phaseNotice = false; perform({ type: 'end' });
     }, 1400);
     return;
   }
@@ -726,7 +725,7 @@ function showRules(): void {
     <h3>Daño y curación</h3><p>Los eventos separados se resuelven en orden: no se suma una curación posterior para cancelar daño que ya se aplicó.</p><p>Por ejemplo, si un Mago tiene 1 de Vida o Cordura y recibe 2 de daño aplicado a esa misma barra sin prevención, llega a 0 y el duelo termina. Una curación posterior de 2 no lo revive.</p><p>Si una criatura tiene 1 de RES restante y recibe 2 de daño aplicado sin prevención ni rescate, queda destruida. Una curación posterior de 2 no la revive. Algunas cartas, como Corona o Falsa promesa, pueden evitar la destrucción.</p>
     <h3>Preparación</h3><p>Ambos usan la misma composición de 60 cartas, barajada por separado, y comienzan con 5 cartas y sin recursos.</p><p>La iniciativa compara un dado de cada jugador; en empate ambos vuelven a tirar. Quien juega segundo recibe automáticamente +1 de Materia o Foco según las criaturas que pueda pagar con una recarga normal; un empate exacto se sortea.</p>
     <h3>Inicio de turno</h3><p>Antes de la primera etapa ocurren estos pasos automáticos; no son una fase numerada aparte:</p><ol><li>Se preparan las criaturas propias y terminan las protecciones que vencen al inicio. Se aplican sus curaciones de inicio, incluida Llama purificadora.</li><li>Delirio hace perder 2 de Cordura; si termina el duelo, no se roba.</li><li>Roba una carta. Con el mazo vacío perdés 1 de Cordura en vez de robar.</li></ol><p>Después, la primera etapa es Recarga. El primer jugador recibe su sexta carta antes de Recarga.</p>
-    <h3>Un turno, seis etapas</h3><ol><li>Recarga: +2 Materia, +2 Foco o +1 de cada uno.</li><li>Desguazar: una vez por turno puedes exiliar una criatura de Cuerpo de tu cementerio para ganar 1 Materia.</li><li>Despliegue: paga los costos para invocar en tu Vanguardia, equipar criaturas propias o lanzar hechizos inmediatos desde una Retaguardia libre. Algunas cartas indican excepciones.</li><li>Maniobra: mueve cada criatura habilitada una vez. Las recién invocadas esperan hasta su próximo turno salvo Carga.</li><li>Combate: cada criatura habilitada puede atacar una vez.</li><li>Limpieza: los recursos bajan a un máximo de 5 cada uno y vencen los estados correspondientes; descarta hasta tener como máximo 7 cartas. Al finalizar el turno, se destruyen las criaturas condenadas cuyo plazo venció y se resuelven sus reacciones; después se aplica Corazón de Tarasca y vence Falsa promesa cuando corresponda. Se comprueba la victoria si hubo criaturas condenadas; si el duelo continúa, comienza el turno rival.</li></ol>
+    <h3>Un turno, siete etapas</h3><ol><li>Recarga: +2 Materia, +2 Foco o +1 de cada uno.</li><li>Desguazar: una vez por turno puedes exiliar una criatura de Cuerpo de tu cementerio para ganar 1 Materia.</li><li>Despliegue: paga los costos para invocar en tu Vanguardia, equipar criaturas propias o lanzar hechizos inmediatos desde una Retaguardia libre. Algunas cartas indican excepciones.</li><li>Maniobra: mueve cada criatura habilitada una vez. Las recién invocadas esperan hasta su próximo turno salvo Carga.</li><li>Combate: cada criatura habilitada puede atacar una vez.</li><li>Limpieza: los recursos bajan a un máximo de 5 cada uno y vencen los estados correspondientes; elige qué cartas descartar hasta tener como máximo 7; luego se avanza automáticamente.</li><li>Fin de turno: confirma con el botón (el bot continúa automáticamente). Se destruyen las criaturas condenadas cuyo plazo venció y se resuelven sus reacciones; después se aplica Corazón de Tarasca y vence Falsa promesa cuando corresponda. Se comprueba la victoria si hubo criaturas condenadas; si el duelo continúa, comienza el turno rival.</li></ol>
     <p>Las etapas opcionales sin acciones legales avanzan automáticamente. Las elecciones obligatorias y las tiradas nunca se saltan.</p>
     <h3>Movimiento</h3><p>El movimiento normal usa pasos hacia arriba, abajo o a los lados; puede doblar y atravesar aliados, pero termina en una casilla libre.</p>
     <h3>¿Qué es una oportunidad?</h3><p>Una Oportunidad es una reacción extra antes de un movimiento normal que empieza en Vanguardia, si hay una criatura enemiga habilitada en una casilla adyacente a la casilla inicial. Habilitada significa que ya puede actuar y no está afectada por Vértigo.</p><p>Por ejemplo, si tu criatura se mueve a una casilla libre al lado en la misma Vanguardia y hay una enemiga habilitada adyacente a su casilla inicial, se provoca una oportunidad.</p><p>El defensor elige una de esas criaturas; si hay una sola, se elige automáticamente. Con un dado, 1–2 falla y 3–6 causa 1 de daño. No gasta su ataque normal.</p><p>Si la criatura que se mueve queda destruida, no completa el movimiento; algunas defensas pueden evitar el daño o la destrucción. Astral no provoca oportunidad; estar en diagonal o pasar junto a un enemigo durante el recorrido tampoco la provoca.</p><p>Si sobrevive, Hemorragia pendiente causa daño antes de completar el movimiento. El movimiento Astral también puede sufrir Hemorragia.</p>
@@ -860,7 +859,7 @@ app.addEventListener('click', event => {
   if (game.mode === 'bot' && decisionOwner(game) === 1) return;
   if ('action' in element.dataset) {
     const action = legalActions(game)[Number(element.dataset.action)];
-    if (phaseNotice || (game.phase === 'discard' && action?.type === 'end' && !cleanupNoticeComplete)) return;
+    if (phaseNotice || (game.phase === 'discard' && action?.type === 'end')) return;
     if (action) perform(action); return;
   }
   if ('selectCard' in element.dataset) {

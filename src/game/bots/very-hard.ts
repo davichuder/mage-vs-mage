@@ -24,6 +24,8 @@ function pick<T>(items: T[], rng: Rng): T {
 
 export function chooseVeryHardAction(view: MediumObservation, rng: Rng): Action | undefined {
   if (!view.actions.length) return undefined;
+  if (!view.reacting && view.phase === 'discard' && view.actions.length === 1 && view.actions[0].type === 'end') return view.actions[0];
+  if (!view.reacting && view.phase === 'end-turn') return chooseHardAction({ ...view, phase: 'discard' }, rng);
   if (view.reacting || view.phase === 'discard') return chooseHardAction(view, rng);
   const initial = hardModel(view);
   initial.players[view.owner].scrapped = view.phase === 'recharge' ? false :
