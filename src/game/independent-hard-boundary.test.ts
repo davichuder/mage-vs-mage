@@ -84,7 +84,14 @@ test('S2: detached Hard boundary covers both owners, every phase and pending kin
     let g = e.createGame('bot', rng), steps = 0;
     const cards = inventory(g);
     assert.equal(cards.length, 60);
-    while (g.phase !== 'finished' && steps++ < 10000) {
+    while (g.phase !== 'finished' && steps < 10000) {
+      if (!g.pending && g.phase === 'discard' && g.players[g.active].hand.length <= 7) {
+        const next = e.applyAction(g, { type: 'end' }, () => assert.fail('cleanup RNG'));
+        assert.deepEqual(next, { ...g, phase: 'end-turn' });
+        g = next;
+        continue;
+      }
+      steps++;
       boundary(g);
       const before = sha(g), owner = e.decisionOwner(g);
       let calls = 0;
@@ -107,7 +114,14 @@ test('S2: detached Hard boundary covers both owners, every phase and pending kin
   for (let seed = 1; seed <= 20; seed++) {
     const rng = seeded(seed);
     let g = e.createGame('hotseat', rng), steps = 0;
-    while (g.phase !== 'finished' && steps++ < 10000) {
+    while (g.phase !== 'finished' && steps < 10000) {
+      if (!g.pending && g.phase === 'discard' && g.players[g.active].hand.length <= 7) {
+        const next = e.applyAction(g, { type: 'end' }, () => assert.fail('cleanup RNG'));
+        assert.deepEqual(next, { ...g, phase: 'end-turn' });
+        g = next;
+        continue;
+      }
+      steps++;
       boundary(g);
       g = e.applyAction(g, b.chooseBotAction(g, 'easy', rng)!, rng);
     }
@@ -136,8 +150,16 @@ test('S1/S2: Easy and Medium retain independently captured pre-Hard full-match d
       const source = seeded(seed);
       const rng = () => { rngCalls++; return source(); };
       let game = e.createGame('bot', rng), step = 0;
-      while (game.phase !== 'finished' && step++ < 10000) {
+      while (game.phase !== 'finished' && step < 10000) {
+        if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
+          const next = e.applyAction(game, { type: 'end' }, () => assert.fail('cleanup RNG'));
+          assert.deepEqual(next, { ...game, phase: 'end-turn' });
+          game = next;
+          continue;
+        }
+        step++;
         const pre = JSON.stringify(game), calls = rngCalls;
+        const legacyPre = JSON.stringify(game.phase === 'end-turn' && !game.pending ? { ...game, phase: 'discard' } : game);
         const legal = e.legalActions(game);
         for (const bad of [
           'unknown', 'constructor', '__proto__', '', null, undefined,
@@ -165,7 +187,7 @@ test('S1/S2: Easy and Medium retain independently captured pre-Hard full-match d
         assert.equal(JSON.stringify(game), pre);
         hash.update(JSON.stringify([
           seed, step, legal, action, selectionCalls, rngCalls,
-          pre, JSON.stringify(next), automatic, privacy,
+          legacyPre, JSON.stringify(next), automatic, privacy,
         ]));
         game = next;
       }

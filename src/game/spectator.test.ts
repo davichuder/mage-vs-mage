@@ -45,6 +45,19 @@ test('committed transition updates shared statistics without mutating the previo
   assert.equal(stats.first, game.active);
 });
 
+test('automatic cleanup does not count as a live match action', () => {
+  const game = createGame('bot');
+  game.phase = 'discard';
+  const stats = createMatchStats(game);
+  const before = structuredClone(stats);
+  const next = commitTransition(game, { type: 'end' }, stats);
+  assert.equal(next.phase, 'end-turn');
+  assert.equal(next.active, game.active);
+  assert.deepEqual(stats, before);
+  commitTransition(next, { type: 'end' }, stats);
+  assert.equal(stats.actions, 1);
+});
+
 test('spectator helpers drive a complete legal duel and retain concrete match statistics', () => {
   let seed = 23;
   const rng = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -58,8 +71,9 @@ test('spectator helpers drive a complete legal duel and retain concrete match st
     assert.ok(difficulty);
     const action = chooseBotAction(game, difficulty, rng);
     assert.ok(action);
+    const cleanup = !game.pending && game.phase === 'discard' && action.type === 'end';
     game = commitTransition(game, action, stats, rng);
-    count++;
+    if (!cleanup) count++;
   }
   assert.equal(game.phase, 'finished');
   const result = matchSnapshot(game, stats);

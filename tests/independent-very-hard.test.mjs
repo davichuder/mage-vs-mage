@@ -61,7 +61,14 @@ test('S2: existing difficulty traces retain independent pre-Very-Hard digests', 
       let game = engine.createGame('bot', rng), steps = 0;
       const replay = createHash('sha256');
       while (game.phase !== 'finished' && steps < 10000) {
+        if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
+          const next = engine.applyAction(game, { type: 'end' }, () => assert.fail('cleanup RNG'));
+          assert.deepEqual(next, { ...game, phase: 'end-turn' });
+          game = next;
+          continue;
+        }
         const before = hash(game), previousCalls = calls;
+        const legacyGame = game.phase === 'end-turn' && !game.pending ? { ...game, phase: 'discard' } : game;
         const legal = engine.legalActions(game), automatic = session.automaticAction(game);
         const visibility = [];
         for (const mode of ['bot', 'hotseat']) for (const viewer of [0, 1, undefined]) {
@@ -73,7 +80,7 @@ test('S2: existing difficulty traces retain independent pre-Very-Hard digests', 
         assert.equal(hash(game), before);
         const next = engine.applyAction(game, action, rng);
         assert.equal(hash(game), before);
-        replay.update(JSON.stringify([legal, action, game, next, calls - previousCalls, automatic, visibility]));
+        replay.update(JSON.stringify([legal, action, legacyGame, next, calls - previousCalls, automatic, visibility]));
         game = next;
         steps++;
       }
@@ -158,6 +165,12 @@ test('S1/S2: legal complete matches preserve every card and the nested private-i
     const cards = inventory(game);
     assert.equal(cards.length, 60);
     while (game.phase !== 'finished' && steps < 10000) {
+      if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
+        const next = engine.applyAction(game, { type: 'end' }, () => assert.fail('cleanup RNG'));
+        assert.deepEqual(next, { ...game, phase: 'end-turn' });
+        game = next;
+        continue;
+      }
       boundary(game);
       const before = hash(game), legal = engine.legalActions(game), owner = engine.decisionOwner(game);
       let calls = 0;
@@ -186,7 +199,15 @@ test('S1/S2: legal complete matches preserve every card and the nested private-i
   for (let seed = 1; seed <= 80 && !bothReincarnations(); seed++) {
     const rng = seeded(seed);
     let game = engine.createGame('bot', rng);
-    for (let step = 0; step < 10000 && game.phase !== 'finished'; step++) {
+    let step = 0;
+    while (step < 10000 && game.phase !== 'finished') {
+      if (!game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
+        const next = engine.applyAction(game, { type: 'end' }, () => assert.fail('cleanup RNG'));
+        assert.deepEqual(next, { ...game, phase: 'end-turn' });
+        game = next;
+        continue;
+      }
+      step++;
       boundary(game);
       game = engine.applyAction(game, chooseBotAction(game, 'easy', rng), rng);
     }

@@ -67,6 +67,24 @@ test('real easy versus medium and easy mirror attempts retain the rolled starter
   }
 });
 
+test('automatic cleanup does not consume choices, action budget or progress', async () => {
+  const job = planBatch({ gamesPerPair: 30, seed: 9, bots: ['easy', 'medium'] })[0];
+  const phases: string[] = [], progress: number[] = [];
+  const result = await simulateMatch(job, { maxActions: 40, yieldEvery: 1,
+    onProgress: snapshot => progress.push(snapshot.actions),
+    chooseAction(game, bot, rng) {
+      phases.push(game.phase);
+      assert.ok(game.phase !== 'discard' || game.pending || game.players[game.active].hand.length > 7);
+      return chooseBotAction(game, bot, rng);
+    },
+  });
+  assert.equal(result.status, 'limited');
+  assert.equal(result.snapshot!.actions, 40);
+  assert.equal(phases.length, 40);
+  assert.ok(phases.includes('end-turn'));
+  assert.deepEqual(progress, Array.from({ length: 40 }, (_, index) => index + 1));
+});
+
 test('real game action observations agree with selected committed actions', async () => {
   const job = planBatch({ gamesPerPair: 30, seed: 9, bots: ['easy', 'medium'] })[0];
   const counts = [0, 0];

@@ -24,6 +24,8 @@ function advance(game: Game): Game {
     game = applyAction(game, action, rng);
   }
   while (game.players[game.active].hand.length > 7) game = applyAction(game, legalActions(game)[0], rng);
+  game = applyAction(game, { type: 'end' }, rng);
+  assert.equal(game.phase, 'end-turn');
   return applyAction(game, { type: 'end' }, rng);
 }
 

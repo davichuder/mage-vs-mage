@@ -165,7 +165,7 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.match(sheet.innerHTML, /destruida[^<]*no completa el movimiento[^<]*Astral[^<]*diagonal[^<]*pasar junto/i);
     assert.match(sheet.innerHTML, /Llama purificadora[\s\S]*Delirio[\s\S]*robar/);
     assert.match(sheet.innerHTML, /evasión[\s\S]*defensas[\s\S]*reacciones[\s\S]*efecto/i);
-    assert.match(sheet.innerHTML, /descarta hasta tener como máximo 7 cartas[\s\S]*condenadas[\s\S]*Corazón de Tarasca[\s\S]*Falsa promesa[\s\S]*victoria[\s\S]*rival/i);
+    assert.match(sheet.innerHTML, /descartar hasta tener como máximo 7[\s\S]*Fin de turno[\s\S]*condenadas[\s\S]*Corazón de Tarasca[\s\S]*Falsa promesa[\s\S]*victoria[\s\S]*rival/i);
     assert.match(sheet.innerHTML, /Orden de un ataque[\s\S]*victoria[\s\S]*efecto válido[\s\S]*recuperaciones pendientes[\s\S]*Reencarnación[\s\S]*cadena/i);
     assert.match(sheet.innerHTML, /mazo vacío[^<]*1 de Cordura/i);
     assert.match(sheet.innerHTML, /Recarga[\s\S]*Desguazar[\s\S]*Despliegue[\s\S]*Maniobra[\s\S]*Combate[\s\S]*Limpieza/);

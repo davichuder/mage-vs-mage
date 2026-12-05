@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, decisionOwner, legalActions } from './engine.ts';
-import { BOT_DIFFICULTIES, botObservation, chooseBotAction } from './bots.ts';
+import { BOT_DIFFICULTIES, botObservation, chooseBotAction, mediumObservation } from './bots.ts';
+import { chooseHardAction } from './bots/hard.ts';
+import { chooseVeryHardAction } from './bots/very-hard.ts';
 import { chooseRandomAction } from './session.ts';
 import { chooseEasyAction } from './bots/easy.ts';
 import type { BotDifficulty } from './bots.ts';
@@ -15,6 +17,40 @@ test('only implemented difficulties are available and Very Easy preserves legacy
       assert.deepEqual(chooseBotAction(game, 'easy', () => value), chooseRandomAction(game, () => value));
     }
   }
+});
+
+test('automatic cleanup consumes no bot randomness and final decision preserves discard policy', () => {
+  const game = createGame('bot');
+  game.phase = 'discard';
+  const final = structuredClone(game);
+  final.phase = 'end-turn';
+  for (const { id } of BOT_DIFFICULTIES) {
+    let automaticCalls = 0, finalCalls = 0, legacyCalls = 0;
+    assert.deepEqual(chooseBotAction(game, id, () => { automaticCalls++; return 0.5; }), { type: 'end' });
+    assert.equal(automaticCalls, 0, id);
+    assert.deepEqual(chooseBotAction(final, id, () => { finalCalls++; return 0.5; }), { type: 'end' });
+    // The old discard decision is the equivalent Hard strategy for Very Hard.
+    if (id === 'hard' || id === 'very-hard') {
+      chooseHardAction(mediumObservation(game), () => { legacyCalls++; return 0.5; });
+      assert.equal(finalCalls, legacyCalls, id);
+    } else {
+      assert.equal(finalCalls, id === 'easy-guided' ? 2 : 1, id);
+    }
+  }
+});
+
+test('direct Very Hard handles automatic cleanup and preserves final decision policy', () => {
+  const game = createGame('bot');
+  game.phase = 'discard';
+  let calls = 0;
+  assert.deepEqual(chooseVeryHardAction(mediumObservation(game), () => { calls++; return 0.5; }), { type: 'end' });
+  assert.equal(calls, 0);
+  game.phase = 'end-turn';
+  let direct = 0, legacy = 0;
+  const view = mediumObservation(game);
+  assert.deepEqual(chooseVeryHardAction(view, () => { direct++; return 0.5; }),
+    chooseHardAction({ ...view, phase: 'discard' }, () => { legacy++; return 0.5; }));
+  assert.equal(direct, legacy);
 });
 
 test('unsupported difficulties reject without changing state or consuming randomness', () => {

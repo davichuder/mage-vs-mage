@@ -3,7 +3,7 @@ import type { AttackType, CardDefinition, CardId, CardInstance } from './cards.t
 import { effectNames } from './attack-effects.ts';
 
 export type Owner = 0 | 1;
-export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'finished';
+export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'end-turn' | 'finished';
 export type Rng = () => number;
 export type Effect = NonNullable<import('./cards.ts').CardDefinition['attackEffect']>;
 type ChainGear = 'E05' | 'E20' | 'E35';
@@ -1048,6 +1048,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       }
       else if (next.phase === 'move') next.phase = 'combat';
       else if (next.phase === 'combat') cleanup(next);
+      else if (next.phase === 'discard') next.phase = 'end-turn';
       else {
         const doomed = next.units.filter(unit => unit.owner === next.active && unit.printed?.doomed !== undefined && unit.printed.doomed <= player.turns);
         for (const unit of doomed) if (unitById(next, unit.card.uid)) destroy(next, unit);

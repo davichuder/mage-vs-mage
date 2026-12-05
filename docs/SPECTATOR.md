@@ -2,7 +2,7 @@
 
 Choose **Observar bots** on the start screen, select a difficulty for each side, and start the duel. Both hands and deck orders remain private. The public board, dice results and chronicle remain visible.
 
-Use **Pausar** and **Reanudar** to control playback. While paused, **Avanzar una acción** commits one action, including a reaction or an automatic phase transition. The speed selector controls the delay between actions. Dice are recorded in the public chronicle without interrupting spectator playback.
+Use **Pausar** and **Reanudar** to control playback. While paused, **Avanzar una acción** commits one action, including a reaction or an automatic phase transition. The automatic cleanup-to-end-turn transition is neutral: it does not consume the step, which continues to the bot's end-turn action. Bots wait briefly at end-turn before advancing. The speed selector controls the delay between actions. Dice are recorded in the public chronicle without interrupting spectator playback.
 
 Very Hard uses the same isolated worker and legal-action validation as the ordinary bot opponent. If the worker fails or times out, the interface reports that Hard was used for that decision. Restarting cancels the pending worker.
 

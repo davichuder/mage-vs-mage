@@ -328,6 +328,8 @@ test('Teleporter readiness clears at the next own turn, not the opponent turn', 
     const finish = (game: typeof start) => {
       game.phase = 'discard';
       game.players[game.active].hand = [];
+      game = applyAction(game, end, () => assert.fail('Turn end must not roll Teleporter'));
+      assert.equal(game.phase, 'end-turn');
       return applyAction(game, end, () => assert.fail('Turn end must not roll Teleporter'));
     };
     const bearer = (game: typeof start) => game.units.find(unit => unit.card.uid === uid)!;
@@ -648,6 +650,8 @@ test('Hiisi strictly beats the attack die and spends four attempts per game turn
   assert.equal(game.units[1].evadeAttempts, 4);
   assert.equal(mediumObservation(game).units[1].evadeAttempts, 4);
   game.phase = 'discard'; game.players[0].hand = [];
+  game = applyAction(game, { type: 'end' }, () => 0);
+  assert.equal(game.phase, 'end-turn');
   game = applyAction(game, { type: 'end' }, () => 0);
   assert.equal(game.units[1].evadeAttempts, undefined);
 });
