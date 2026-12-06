@@ -18,7 +18,7 @@
 .lab { max-width: 1400px; margin: auto; padding: 42px 32px 80px; }
 .lab h1 { font: clamp(36px, 5vw, 60px) Georgia, serif; margin-bottom: 10px; }
 .lab h2 { font: 27px Georgia, serif; margin-bottom: 16px; }
-.lab > p, .lab details p { color: #b9c4c5; line-height: 1.7; max-width: 80ch; }
+.lab > p, .lab details p { color: #b9c4c5; line-height: 1.7; }
 .lab section, .lab details { border-top: 1px solid var(--color-base-300); margin-top: 32px; padding-top: 24px; }
 .setup, .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin-top: 26px; }
 .setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
