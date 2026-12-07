@@ -29,7 +29,9 @@
 .setup .input, .setup .select { width: 100%; }
 @media (max-width: 600px) { .setup { grid-template-columns: 1fr; } }
 .setup label, .filters label { display: grid; gap: 6px; font-size: 13px; }
+.filters label { max-width: 100%; }
 .filters .select { width: 180px; max-width: 100%; }
+.filters #pair { width: 280px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lab .progress { width: 100%; height: 10px; }
 .progress-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
