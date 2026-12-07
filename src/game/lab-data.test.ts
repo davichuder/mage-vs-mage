@@ -71,6 +71,29 @@ test('report consumes the accessible ECharts presentation', async () => {
   assert.match(source, /charts\.update\(/);
 });
 
+test('histogram uses shared integer intervals with exact boundary counts', async () => {
+  const { chartOption } = await import('./lab-charts.ts');
+  const palette = { a: '#fff', b: '#aaa', text: '#fff', muted: '#ccc', grid: '#333', surface: '#111' };
+  const histogram = (a: number[], b: number[]) => chartOption('histogram', a, b, ['A', 'B'], 'Turnos', palette) as unknown as {
+    xAxis: { data: string[] }; series: { data: number[] }[]; aria: { label: { description: string } };
+  };
+  const pair = histogram([1.2, 2, 3.9, 4], [1, 2.5, 4]);
+  assert.deepEqual(pair.xAxis.data, ['[1, 2)', '[2, 3)', '[3, 4]']);
+  assert.deepEqual(pair.series.map(series => series.data), [[1, 1, 2], [1, 1, 1]]);
+  assert.match(pair.aria.label.description, /\[1, 2\).*A 1, B 1/);
+  assert.match(pair.aria.label.description, /\[3, 4\].*A 2, B 1/);
+  for (const data of [[4], [4.5], []]) {
+    const option = histogram(data, []);
+    assert.equal(option.xAxis.data.length, 1);
+    assert.equal(option.series[0].data[0], data.length);
+    assert.match(option.xAxis.data[0], /^\[-?\d+, -?\d+\]$/);
+  }
+  const wide = histogram([-2.5, 40], [0, 39.5]);
+  assert.ok(wide.xAxis.data.length <= 8);
+  assert.equal(wide.series[0].data.reduce((a, b) => a + b, 0), 2);
+  assert.equal(wide.series[1].data.reduce((a, b) => a + b, 0), 2);
+});
+
 test('starter reporting uses actual initiative and ignores incomplete games', () => {
   const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
   const stats = createMatchStats(game); stats.first = 1;

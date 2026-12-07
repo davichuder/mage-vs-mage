@@ -69,22 +69,23 @@ export function chartOption(kind: Kind, a: readonly number[], b: readonly number
     min = Math.min(min, value);
     max = Math.max(max, value);
   }
-  if (min === max) { min -= 0.5; max += 0.5; }
-  const bins = 8, step = (max - min) / bins;
-  const labels = Array.from({ length: bins }, (_, i) => `${format(min + step * i)}–${format(min + step * (i + 1))}`);
+  min = Math.floor(min);
+  max = Math.max(min + 1, Math.ceil(max));
+  const step = Math.ceil((max - min) / 8), bins = Math.ceil((max - min) / step);
+  const labels = Array.from({ length: bins }, (_, i) => `[${min + step * i}, ${min + step * (i + 1)}${i === bins - 1 ? ']' : ')'}`);
   const counts = samples.map(values => {
     const result = Array<number>(bins).fill(0);
     values.forEach(v => result[Math.min(bins - 1, Math.max(0, Math.floor((v - min) / step)))]++);
     return result;
   });
-  const intervals = hasSamples ? ` Intervalos compartidos (incluyen el extremo inferior; solo el último incluye el superior): ${labels.map((_, i) => `${min + step * i} a ${min + step * (i + 1)}: ${categories.map((name, j) => `${name} ${counts[j][i]}`).join(', ')}`).join('; ')}.` : '';
+  const intervals = hasSamples ? ` Intervalos compartidos (incluyen el extremo inferior; solo el último incluye el superior): ${labels.map((label, i) => `${label}: ${categories.map((name, j) => `${name} ${counts[j][i]}`).join(', ')}`).join('; ')}.` : '';
   return { ...option, aria: { enabled: true, label: { description: `${option.aria.label.description}${intervals}` } }, tooltip: { ...option.tooltip, trigger: 'axis' },
     xAxis: { ...category, data: labels, axisLabel: { color: palette.muted, fontSize: 10, rotate: 30 } }, yAxis: { ...value, minInterval: 1 },
     series: samples.map((_, i) => ({ name: names[i], type: 'bar', data: counts[i], itemStyle: { color: colors[i], borderRadius: [2, 2, 0, 0] }, barMaxWidth: 22 })),
   };
 }
 
-/** Keep chart instances attached across live updates; hidden distributions initialize on expansion. */
+/** Keep chart instances attached across live updates. */
 export function createCharts(root: HTMLElement) {
   const instances = new Map<HTMLElement, EChartsType>();
   const observer = new ResizeObserver(entries => entries.forEach(({ target }) => {

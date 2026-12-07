@@ -137,9 +137,8 @@ function dashboard() {
     : `Vista filtrada: ${label(a)} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${label(b)} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}).`;
   const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning, position]);
   if (comparisonKey !== nextKey) {
-    const expanded = new Set([...results.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.dataset.distribution));
     charts.clear();
-    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><details data-distribution="${metric}" ${expanded.has(metric) ? 'open' : ''}><summary>Distribución y cuartiles</summary><p>◆ media · línea: mediana</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-chart" data-chart="${metric}-histogram"></div></details></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}</div><h4>Cartas más jugadas</h4><p>Conteos de acciones, no una medida de fuerza ni de daño.</p><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
     comparisonKey = nextKey;
   }
   results.querySelector('[data-score]')!.textContent = `${scoreText} Muestras pequeñas y semillas emparejadas no prueban diferencias de habilidad.`;
@@ -317,7 +316,6 @@ cancel.addEventListener('click', () => {
   render();
 });
 for (const select of [side, starts, pairSelect]) select.addEventListener('change', render);
-results.addEventListener('toggle', () => dashboard(), true);
 matrix.addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pair]'); if (button) { selectPair(button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty); render(); } });
 let pendingRender: ReturnType<typeof setTimeout> | undefined;
 function scheduleRender(immediate: boolean) {
