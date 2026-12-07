@@ -117,6 +117,33 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     await restore('all');
     const all = await scope();
     check(all.options.length === 16 && all.options.filter(option => option.value === 'general').length === 1 && all.buttons.length === 25 && new Set(all.buttons.map(button => `${button.a}:${button.b}`)).size === 25, `All scope: ${JSON.stringify(all)}`);
-    return { pair, mirror, all };
+    const filterMeasurements = [];
+    const filterErrors = [];
+    for (const width of [1280, 375, 320]) {
+      await p.setViewportSize({ width, height: 900 });
+      for (const option of all.options) {
+        await p.locator('#pair').selectOption(option.value);
+        const measurement = await p.evaluate(() => {
+          const pair = document.querySelector('#pair'), vista = document.querySelector('#starts');
+          const rect = pair.getBoundingClientRect(), vistaRect = vista.getBoundingClientRect();
+          const style = getComputedStyle(pair), canvas = document.createElement('canvas').getContext('2d');
+          canvas.font = style.font;
+          const text = pair.selectedOptions[0].textContent.trim();
+          const textWidth = canvas.measureText(text).width;
+          const arrowReserve = parseFloat(style.paddingRight);
+          return { text, textWidth, available: pair.clientWidth - parseFloat(style.paddingLeft) - arrowReserve,
+            arrowReserve, width: rect.width, vistaWidth: vistaRect.width,
+            separate: vistaRect.width > 0 && (vistaRect.left >= rect.right - 1 || vistaRect.top >= rect.bottom - 1),
+            pageOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+            filterOverflow: rect.left < 0 || rect.right > innerWidth || vistaRect.right > innerWidth };
+        });
+        filterMeasurements.push({ viewport: width, ...measurement });
+        // The shared body has a 360px minimum; at 320px still check the filters themselves.
+        if (measurement.textWidth > measurement.available + 1 || measurement.arrowReserve < 24 || measurement.filterOverflow || (width >= 375 && measurement.pageOverflow) || (option.value !== 'general' && (!measurement.separate || measurement.vistaWidth > 180)))
+          filterErrors.push(`${width}px: ${JSON.stringify(measurement)}`);
+      }
+    }
+    if (filterErrors.length) throw Error(filterErrors.join('\n'));
+    return { pair, mirror, all, filterMeasurements };
   } finally { await context.close(); }
 };

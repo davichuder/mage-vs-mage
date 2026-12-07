@@ -36,7 +36,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
           '.lab > h1 + p', '#worker-plan',
           '.lab > p:not([id])', '[aria-labelledby="results-title"] > p',
           '.lab > details:last-of-type > p',
-          '#results [data-score]', '#results [data-role-score] > p', '#exact > p',
+          '#results [data-score]', '#results .comparison > p:not([data-score])', '#results .metric-card > p', '#exact > p',
           '#failures > p',
         ];
         for (const selector of prose) {
