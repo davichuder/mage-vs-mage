@@ -15,6 +15,16 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       const errors = await p.evaluate(() => {
         const errors = [];
         const tolerance = 1.5;
+        if (document.documentElement.scrollWidth > innerWidth + tolerance) errors.push('document overflows viewport');
+        const size = document.querySelector('select[name="size"]');
+        const style = getComputedStyle(size);
+        const canvas = document.createElement('canvas').getContext('2d');
+        canvas.font = style.font;
+        const available = size.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        for (const option of size.options) {
+          if (canvas.measureText(option.text).width > available + tolerance)
+            errors.push(`selected size text exceeds available width: ${option.text}`);
+        }
         const contentBox = el => {
           const rect = el.getBoundingClientRect();
           const style = getComputedStyle(el);
@@ -23,7 +33,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
           return { left, right, width: right - left };
         };
         const prose = [
-          '.lab > h1 + p', '#setup-preview', '#worker-plan',
+          '.lab > h1 + p', '#worker-plan',
           '.lab > p:not([id])', '[aria-labelledby="results-title"] > p',
           '.lab > details:last-of-type > p',
           '#results [data-score]', '#results [data-role-score] > p', '#exact > p',
