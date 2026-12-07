@@ -9,7 +9,6 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       await p.goto(new URL('/lab.html', baseUrl).href);
       await p.locator('#setup [type=submit]:enabled').waitFor();
       await p.locator('#pair').selectOption({ index: 0 });
-      await p.locator('#position-filter > summary').click();
       await p.locator('details').filter({ has: p.getByText('Cómo interpretar los resultados', { exact: true }) }).locator('summary').click();
       await p.locator('details').filter({ has: p.getByText('Tabla exacta de medidas y rachas', { exact: true }) }).locator('summary').click();
 
@@ -26,7 +25,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
         const prose = [
           '.lab > h1 + p', '#setup-preview', '#worker-plan',
           '.lab > p:not([id])', '[aria-labelledby="results-title"] > p',
-          '#position-filter > p', '.lab > details:last-of-type > p',
+          '.lab > details:last-of-type > p',
           '#results [data-score]', '#results [data-role-score] > p', '#exact > p',
           '#failures > p',
         ];
