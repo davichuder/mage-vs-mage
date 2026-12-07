@@ -137,7 +137,8 @@ test('matrix and filtered observations use both mirror owners and real denominat
 test('running updates target result containers instead of replacing filter controls or details', () => {
   const html = readFileSync(new URL('../../lab.html', import.meta.url), 'utf8');
   const source = readFileSync(new URL('../lab.ts', import.meta.url), 'utf8');
-  for (const id of ['pair', 'starts', 'side']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['pair', 'starts']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.doesNotMatch(html, /id="(?:side|position-filter)"/);
   assert.match(html, /<details><summary>Tabla exacta[^]*id="exact"[^]*<\/details>/);
   assert.match(source, /results\.innerHTML/);
   assert.match(source, /exact\.innerHTML/);

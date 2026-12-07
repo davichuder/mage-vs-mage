@@ -22,8 +22,8 @@ const automaticWorkers = Math.max(1, Math.floor(availableThreads / 2));
 workers.options[0].text = `Automático (${automaticWorkers})`;
 for (let count = 1; count <= availableThreads; count++) workers.add(new Option(String(count), String(count)));
 el('#worker-plan').textContent = `Hilos disponibles según el navegador: ${availableThreads}.`;
-const side = el<HTMLSelectElement>('#side'), starts = el<HTMLSelectElement>('#starts');
-const viewFilter = el<HTMLElement>('#view-filter'), positionFilter = el<HTMLElement>('#position-filter');
+const starts = el<HTMLSelectElement>('#starts');
+const viewFilter = el<HTMLElement>('#view-filter');
 const status = el<HTMLElement>('#status'), current = el<HTMLElement>('#current');
 const results = el<HTMLElement>('#results'), failures = el<HTMLElement>('#failures'), progress = el<HTMLProgressElement>('#progress');
 const charts = createCharts(results);
@@ -105,24 +105,23 @@ function dashboard() {
   }
   const [a, b] = pairs[Number(pairSelect.value)] ?? pairs[0];
   const general = pairSelect.value === 'general';
-  viewFilter.hidden = positionFilter.hidden = general;
-  if (general) { starts.value = ''; side.value = ''; }
-  const position = side.value ? Number(side.value) as 0 | 1 : undefined;
+  viewFilter.hidden = general;
+  if (general) starts.value = '';
   const beginning = starts.value ? starts.value === 'yes' : undefined;
   const mirror = a === b;
-  const filterA = { opponent: b, ...(position !== undefined ? { side: position } : {}), ...(beginning !== undefined ? { starts: beginning } : {}) };
-  const filterB = { opponent: a, ...(position !== undefined ? { side: (1 - position) as 0 | 1 } : {}), ...(beginning !== undefined ? { starts: !beginning } : {}) };
+  const filterA = { opponent: b, ...(beginning !== undefined ? { starts: beginning } : {}) };
+  const filterB = { opponent: a, ...(beginning !== undefined ? { starts: !beginning } : {}) };
   const summaryA = summarizeBot(records, a, filterA), summaryB = summarizeBot(records, b, filterB);
-  const first = summarizeBot(records, a, { opponent: b, ...(position !== undefined ? { side: position } : {}), starts: true });
-  const second = summarizeBot(records, a, { opponent: b, ...(position !== undefined ? { side: position } : {}), starts: false });
-  const splitMirrorStarts = mirror && beginning === undefined && position === undefined;
+  const first = summarizeBot(records, a, { opponent: b, starts: true });
+  const second = summarizeBot(records, a, { opponent: b, starts: false });
+  const splitMirrorStarts = mirror && beginning === undefined;
   const chartA = splitMirrorStarts ? { ...filterA, starts: true } : filterA;
   const chartB = splitMirrorStarts ? { ...filterB, starts: false } : filterB;
   const obsA = general ? pooledObservations(records, {}) : observations(records, a, b, chartA), obsB = general ? [] : observations(records, b, a, chartB);
   const games = general ? pooledGames(obsA) : [];
   const nameA = mirror ? `${label(a)} (comienza)` : label(a), nameB = mirror ? `${label(b)} (responde)` : label(b);
   const names = general ? ['General'] : mirror && beginning !== undefined ? [`${label(a)} (${beginning ? 'comienza' : 'responde'})`, `${label(b)} (${beginning ? 'responde' : 'comienza'})`]
-    : mirror && position !== undefined ? [`${label(a)} (${position === 0 ? 'sur' : 'norte'})`, `${label(b)} (${position === 0 ? 'norte' : 'sur'})`] : [nameA, nameB];
+    : [nameA, nameB];
   const sample = (items: typeof obsA, metric: Metric) => items.flatMap(({ snapshot, player }) => {
     if (metric === 'turns') return [snapshot.turns];
     if (metric === 'summoned' || metric === 'destroyed' || metric === 'health' || metric === 'sanity') return [player[metric]];
@@ -135,7 +134,7 @@ function dashboard() {
   const initiative = games.map(item => ({ ...item, won: item.snapshot.winner === item.snapshot.first }));
   const scoreText = general ? `${games.length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida.`
     : `Vista filtrada: ${label(a)} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${label(b)} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}).`;
-  const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning, position]);
+  const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning]);
   if (comparisonKey !== nextKey) {
     charts.clear();
     results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
@@ -146,9 +145,8 @@ function dashboard() {
     for (const [role, starting] of [['starter', true], ['responder', false]] as const) {
       const bots = mirror ? [a] : [a, b];
       const section = results.querySelector(`[data-role-score="${role}"]`)!;
-      section.innerHTML = `<h4>Al ${starting ? 'comenzar' : 'responder'}</h4><p>Victorias / partidas completadas, con la posición seleccionada.</p><ul>${bots.map(bot => {
-        const botPosition = position === undefined ? undefined : bot === a ? position : (1 - position) as 0 | 1;
-        const summary = summarizeBot(records, bot, { opponent: bot === a ? b : a, ...(botPosition !== undefined ? { side: botPosition } : {}), starts: starting });
+      section.innerHTML = `<h4>Al ${starting ? 'comenzar' : 'responder'}</h4><p>Victorias / partidas completadas.</p><ul>${bots.map(bot => {
+        const summary = summarizeBot(records, bot, { opponent: bot === a ? b : a, starts: starting });
         return `<li data-bot="${escape(bot)}">${escape(label(bot))}: ${summary.completed ? `${summary.wins}/${summary.completed} (${percent(summary.winRate)})` : '— (0/0)'}</li>`;
       }).join('')}</ul>`;
     }
@@ -324,7 +322,7 @@ cancel.addEventListener('click', () => {
   worker.postMessage({ type: 'cancel' });
   render();
 });
-for (const select of [side, starts, pairSelect]) select.addEventListener('change', render);
+for (const select of [starts, pairSelect]) select.addEventListener('change', render);
 matrix.addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-pair]'); if (button) { selectPair(button.dataset.a as BotDifficulty, button.dataset.b as BotDifficulty); render(); } });
 let pendingRender: ReturnType<typeof setTimeout> | undefined;
 function scheduleRender(immediate: boolean) {
