@@ -48,7 +48,7 @@ export function renderTopCards(top: ReturnType<typeof summarizeBot>['cardActions
   return (['creature', 'spell', 'equipment'] as const).map(kind => {
     const title = { creature: 'Criaturas', spell: 'Hechizos', equipment: 'Armamento' }[kind];
     const items = top[kind], max = items[0]?.count ?? 1;
-    return `<li><strong>${title}</strong><ul>${items.map(item => `<li>${esc(CARDS[item.id].name)} · ${item.count}<span class="top-card-track" aria-hidden="true"><span class="top-card-bar" style="width:${item.count / max * 100}%"></span></span></li>`).join('') || '<li>Sin cartas jugadas</li>'}</ul></li>`;
+    return `<li><strong>${title}</strong><ul>${items.map(item => `<li><span class="top-card-name">${esc(CARDS[item.id].name)}</span><span class="top-card-measure"><span class="top-card-track" aria-hidden="true"><span class="top-card-bar" style="width:${item.count / max * 100}%"></span></span> <span class="top-card-count">${item.count}</span></span></li>`).join('') || '<li>Sin cartas jugadas</li>'}</ul></li>`;
   }).join('');
 }
 
