@@ -42,7 +42,8 @@ let spectator = false;
 let spectatorBots: [BotDifficulty, BotDifficulty] = [BOT_DIFFICULTIES[0].id, BOT_DIFFICULTIES[0].id];
 let spectatorPaused = false;
 let spectatorStep = false;
-let spectatorDelay = 500;
+const spectatorSpeeds = [0.25, 0.5, 1, 2, 3, 4];
+let spectatorSpeed = 2;
 let stats: MatchStats | undefined;
 let phaseNotice = false;
 let effectNotice = '';
@@ -377,7 +378,7 @@ function commandPanel(): string {
     const result = matchSnapshot(state, stats!);
     content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><div class="victory-stats"><section class="victory-stat-card"><h3>Partida</h3><dl><div><dt>Turnos</dt><dd>${result.turns}</dd></div><div><dt>Comenzó</dt><dd>${escape(result.players[result.first].name)}</dd></div></dl></section>${result.players.map(player => `<section class="victory-stat-card"><h3>${escape(player.name)}</h3><dl><div><dt>Vida</dt><dd>${player.health}</dd></div><div><dt>Cordura</dt><dd>${player.sanity}</dd></div><div><dt>Invocadas</dt><dd>${player.summoned}</dd></div><div><dt>Criaturas propias destruidas</dt><dd>${player.destroyed}</dd></div></dl></section>`).join('')}</div><button class="btn btn-primary" data-restart>Nueva partida</button><button class="btn btn-ghost mt-2" data-exit>Salir</button></div>`;
   } else if (busy) {
-    content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label>Velocidad <select class="select" data-spectator-speed><option value="1200" ${spectatorDelay === 1200 ? 'selected' : ''}>Lenta</option><option value="500" ${spectatorDelay === 500 ? 'selected' : ''}>Normal</option><option value="50" ${spectatorDelay === 50 ? 'selected' : ''}>Rápida</option></select></label></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
+    content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label for="spectator-speed">Velocidad: <output data-spectator-speed-value for="spectator-speed">x${spectatorSpeeds[spectatorSpeed]}</output></label><input class="range range-primary spectator-speed" id="spectator-speed" data-spectator-speed type="range" min="0" max="5" step="1" value="${spectatorSpeed}" aria-valuetext="x${spectatorSpeeds[spectatorSpeed]}"></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
   } else if (state.pending?.kind === 'insight') {
     const insight = privateInsight(state, viewer);
     if (insight) {
@@ -653,7 +654,7 @@ function scheduleBot(): void {
     if (!automatic && difficulty === 'very-hard') { scheduleVeryHard(game); return; }
     const action = automatic ?? chooseBotAction(game, difficulty!, Math.random);
     if (action) perform(action);
-  }, spectator ? spectatorDelay : phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
+  }, spectator ? 500 / spectatorSpeeds[spectatorSpeed] : phaseNotice ? 1400 : window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 500);
 }
 
 function exitMatch(): void {
@@ -767,14 +768,21 @@ function showDeck(myDeck = false): void {
 }
 
 app.addEventListener('input', event => {
-  if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('');
+  if (event.target instanceof HTMLInputElement) {
+    event.target.setCustomValidity('');
+    if (event.target.matches('[data-spectator-speed]')) {
+      const index = Number(event.target.value);
+      if (Number.isInteger(index) && index >= 0 && index < spectatorSpeeds.length) {
+        spectatorSpeed = index;
+        const value = `x${spectatorSpeeds[index]}`;
+        event.target.setAttribute('aria-valuetext', value);
+        const output = app.querySelector('[data-spectator-speed-value]');
+        if (output) output.textContent = value;
+      }
+    }
+  }
 });
 app.addEventListener('change', event => {
-  if (event.target instanceof HTMLSelectElement && event.target.matches('[data-spectator-speed]')) {
-    const speed = Number(event.target.value);
-    if ([50, 500, 1200].includes(speed)) spectatorDelay = speed;
-    return;
-  }
   if (!(event.target instanceof HTMLSelectElement) || event.target.id !== 'bot-difficulty') return;
   const select = event.target;
   const level = BOT_DIFFICULTIES.find(item => item.id === select.value);
