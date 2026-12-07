@@ -2,7 +2,7 @@
 
 Choose **Observar bots** on the start screen, select a difficulty for each side, and start the duel. Both hands and deck orders remain private. The public board, dice results and chronicle remain visible.
 
-Use **Pausar** and **Reanudar** to control playback. While paused, **Avanzar una acción** commits one action, including a reaction or an automatic phase transition. The automatic cleanup-to-end-turn transition is neutral: it does not consume the step, which continues to the bot's end-turn action. Bots wait briefly at end-turn before advancing. The speed selector controls the delay between actions. Dice are recorded in the public chronicle without interrupting spectator playback.
+Use **Pausar** and **Reanudar** to control playback. While paused, **Avanzar una acción** commits one action, including a reaction or an automatic phase transition. The automatic cleanup-to-end-turn transition is neutral: it does not consume the step, which continues to the bot's end-turn action. Bots wait briefly at end-turn before advancing. The speed slider offers x0.25, x0.5, x1, x2, x3 and x4, with the selected multiplier shown beside it. The default x1 uses a 500 ms delay; the other positions divide that baseline by the selected multiplier. Changes apply to the next automatic delay scheduled, without changing a delay already in progress. Changing speed while paused does not advance the duel. Dice are recorded in the public chronicle without interrupting spectator playback.
 
 Very Hard uses the same isolated worker and legal-action validation as the ordinary bot opponent. If the worker fails or times out, the interface reports that Hard was used for that decision. Restarting cancels the pending worker.
 
@@ -12,4 +12,4 @@ All match modes show an individual result: winner, total turns, actual initiativ
 
 ## Control regression probe
 
-Use an existing Playwright driver and page; no installation is needed. Import `probe` from `tests/spectator-controls.probe.mjs` and run `await probe(page, origin, false)` against the baseline, then `await probe(page, origin, true)` against the candidate. The origin must serve the corresponding version. The probe checks connected identity and focus across live updates; it does not inspect the native operating-system popup. It is a driver helper, not a Node test-glob test.
+Use an existing Playwright driver and page; no installation is needed. Import `probe` from `tests/spectator-controls.probe.mjs` and run `await probe(page, origin)` against the candidate. The origin must serve that version. The seeded probe checks the slider, scheduled delays, paused and keyboard behavior, responsive width, and connected identity and focus across live updates. It is a driver helper, not a Node test-glob test.
