@@ -28,12 +28,53 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       check(result.type === 'error' && result.error.startsWith('El motor cambió'), `Incompatible ${type} was not rejected for its revision`);
       check(JSON.stringify(await read()) === before, `Incompatible ${type} changed the checkpoint`);
     }
-    p.once('dialog', dialog => dialog.dismiss());
-    await p.locator('#clear-results').click();
-    check(JSON.stringify(await read()) === before, 'Dismissed clear changed the checkpoint');
-    p.once('dialog', dialog => dialog.accept());
-    await p.locator('#clear-results').click();
+    let nativePrompt = false;
+    p.on('dialog', dialog => { nativePrompt = true; void dialog.dismiss(); });
+    const modal = p.locator('#clear-dialog');
+    const open = async () => {
+      await p.locator('#clear-results').click();
+      check(!nativePrompt, 'Clear opened a native prompt instead of a visible modal');
+      await modal.waitFor({ state: 'visible', timeout: 3000 });
+    };
+    for (const dismissal of ['cancel', 'escape']) {
+      await open();
+      check(await modal.locator('button:focus').textContent() === 'Cancelar', 'Initial focus is not on the safe action');
+      if (dismissal === 'cancel') await modal.getByRole('button', { name: 'Cancelar' }).click();
+      else await p.keyboard.press('Escape');
+      await modal.waitFor({ state: 'hidden' });
+      check(await p.locator('#clear-results').evaluate(el => el === document.activeElement), 'Focus was not restored');
+      check(await p.locator('#count-processed').textContent() === '1', `${dismissal} lost the visible result`);
+      check(JSON.stringify(await read()) === before, `${dismissal} changed the checkpoint`);
+    }
+    await p.reload();
+    await p.locator('#status').filter({ hasText: 'El motor cambió' }).waitFor();
+    check(await p.locator('#count-processed').textContent() === '1', 'Dismissed results did not survive reload');
+    await p.setViewportSize({ width: 360, height: 740 });
+    await open();
+    const box = await modal.locator('.modal-box').boundingBox();
+    check(box && box.x >= 0 && box.x + box.width <= 360, 'Modal does not fit a narrow viewport');
+    const other = await context.newPage();
+    await other.goto(new URL('/lab.html', baseUrl).href);
+    await other.evaluate(async () => {
+      const { withLabDatabase, readLab, writeLab, labRevision } = await import('/src/game/lab-storage.ts');
+      await withLabDatabase(async db => {
+        const saved = await readLab(db);
+        await writeLab(db, { replace: true, batch: { ...saved.batch, id: 'replacement', revision: labRevision }, record: saved.records[0] });
+      });
+    });
+    await other.close();
+    await modal.getByRole('button', { name: 'Limpiar resultados' }).click();
+    await p.locator('#status').filter({ hasText: 'La tanda guardada cambió en otra pestaña.' }).waitFor();
+    check((await read()).batch.id === 'replacement', 'Stale confirmation removed the replacement batch');
+    check(await p.locator('#count-processed').textContent() === '1', 'Stale confirmation lost the visible result');
+    await open();
+    await modal.getByRole('button', { name: 'Limpiar resultados' }).click();
+    await p.locator('#count-processed').filter({ hasText: /^0$/ }).waitFor();
     await p.locator('#setup [type=submit]:enabled').waitFor();
+    check(await p.locator('#count-processed').textContent() === '0', 'Confirmed clear left visible results');
+    await p.reload();
+    await p.locator('#setup [type=submit]:enabled').waitFor();
+    check(await p.locator('#count-processed').textContent() === '0', 'Confirmed clear did not persist');
     check(!(await read()), 'Confirmed clear did not remove the checkpoint');
   } finally { await context.close(); }
 }
