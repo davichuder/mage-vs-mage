@@ -32,21 +32,22 @@ const matrix = el<HTMLElement>('#matrix'), exact = el<HTMLElement>('#exact');
 const pairSelect = el<HTMLSelectElement>('#pair');
 const botA = form.elements.namedItem('botA') as HTMLSelectElement, botB = form.elements.namedItem('botB') as HTMLSelectElement;
 const size = form.elements.namedItem('size') as HTMLSelectElement;
-for (const preset of LAB_PRESETS) size.add(new Option(`±${preset.margin} pp · ${preset.gamesPerPair} intentos`, String(preset.gamesPerPair)));
+for (const preset of LAB_PRESETS) size.add(new Option('', String(preset.gamesPerPair)));
 const mode = form.elements.namedItem('mode') as HTMLSelectElement;
 const syncBotSelectors = () => { botA.disabled = botB.disabled = mode.value !== 'pair'; };
 mode.addEventListener('change', syncBotSelectors);
 syncBotSelectors();
 for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.add(new Option(bot.label, bot.id));
 botB.value = 'medium';
-function renderSetupPreview() {
-  const preset = LAB_PRESETS.find(item => item.gamesPerPair === Number(size.value))!;
-  const config: BatchConfig = { gamesPerPair: preset.gamesPerPair, seed: 0, ...(mode.value === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
-  const total = batchAttempts(config).toLocaleString('es-ES', { useGrouping: 'always' });
-  el('#setup-preview').textContent = `${total} intentos totales · ${preset.gamesPerPair.toLocaleString('es-ES', { useGrouping: 'always' })} por configuración inicial · margen nominal ±${String(preset.margin).replace('.', ',')} pp con confianza del 95 %. Los intervalos reales dependen de las partidas completadas.`;
+function updateSizeOptions() {
+  for (const [index, preset] of LAB_PRESETS.entries()) {
+    const config: BatchConfig = { gamesPerPair: preset.gamesPerPair, seed: 0, ...(mode.value === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
+    const format = (value: number) => value.toLocaleString('es-ES', { useGrouping: 'always' });
+    size.options[index].text = `±${format(preset.margin)} % de error · ${format(preset.gamesPerPair)}/config. · ${format(batchAttempts(config))} total`;
+  }
 }
-for (const select of [mode, botA, botB, size]) select.addEventListener('change', renderSetupPreview);
-renderSetupPreview();
+for (const select of [mode, botA, botB]) select.addEventListener('change', updateSizeOptions);
+updateSizeOptions();
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
 let batch: LabBatch | undefined, loading = true, memoryOnly = false;
 let batchWorkers: number | undefined;
@@ -239,7 +240,7 @@ function restore(saved?: SavedLab, running = false, volatile = false) {
       mode.value = 'pair'; [botA.value, botB.value] = batch.config.bots; selectPair(...batch.config.bots);
     } else { mode.value = 'all'; pairSelect.value = 'general'; }
     syncBotSelectors();
-    renderSetupPreview();
+    updateSizeOptions();
   }
 }
 async function restoreFromDisk(problem?: string) {
