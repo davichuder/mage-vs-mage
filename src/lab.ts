@@ -298,9 +298,18 @@ form.addEventListener('submit', event => {
   run({ type: 'start', config, expected: storedBatchId });
 });
 resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
-clear.addEventListener('click', async () => {
-  if (loading || worker || !batch || !confirm('¿Borrar la última tanda guardada? Esta acción no se puede deshacer.')) return;
-  const expected = batch.id; loading = true; render();
+const clearDialog = el<HTMLDialogElement>('#clear-dialog');
+clear.addEventListener('click', () => {
+  if (loading || worker || !batch || memoryOnly || clearDialog.open) return;
+  const expected = batch.id;
+  clearDialog.returnValue = '';
+  clearDialog.addEventListener('close', () => {
+    if (clearDialog.returnValue === 'clear' && !loading && !worker && batch?.id === expected && !memoryOnly) void clearBatch(expected);
+  }, { once: true });
+  clearDialog.showModal();
+});
+async function clearBatch(expected: string) {
+  loading = true; render();
   try {
     await exclusiveLab(() => withLabDatabase(async db => {
       if ((await readLab(db))?.batch.id !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
@@ -308,7 +317,7 @@ clear.addEventListener('click', async () => {
     }));
     restore(); loading = false; render();
   } catch (error) { await restoreFromDisk(error instanceof Error ? error.message : 'No se pudieron borrar los resultados.'); }
-});
+}
 cancel.addEventListener('click', () => {
   if (!worker || session.cancelling) return;
   session = requestCancel(session);
