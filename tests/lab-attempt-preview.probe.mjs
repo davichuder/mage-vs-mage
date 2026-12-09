@@ -1,5 +1,35 @@
 // Run in an isolated Playwright browser context against the local Vite server.
 async (page, baseUrl = 'http://127.0.0.1:5175') => {
+  {
+    const context = await page.context().browser().newContext({ viewport: page.viewportSize() ?? undefined });
+    const p = await context.newPage();
+    p.setDefaultTimeout(10000);
+    let release;
+    let held = false;
+    const gate = new Promise(resolve => { release = resolve; });
+    try {
+      await p.goto(new URL('/lab.html', baseUrl).href, { timeout: 10000 });
+      await p.locator('#setup [type=submit]:enabled').waitFor();
+      await p.route('**/src/lab.ts*', async route => {
+        held = true;
+        await gate;
+        await route.continue();
+      });
+      await p.reload({ waitUntil: 'commit', timeout: 10000 });
+      await p.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 10000 });
+      const display = await p.locator('#setup').evaluate(element => getComputedStyle(element).display);
+      if (!held) throw Error('lab.ts was not held at first contentful paint');
+      if (display !== 'grid') throw Error(`setup display at first contentful paint: expected grid, got ${display}`);
+      release();
+      await p.locator('select[name="size"] option').first().waitFor({ state: 'attached' });
+      await p.locator('#setup [type=submit]:enabled').waitFor();
+      await p.locator('select[name="mode"]').selectOption('pair');
+      if (!await p.locator('select[name="botA"]').isEnabled()) throw Error('setup controls did not initialize');
+    } finally {
+      release();
+      await context.close();
+    }
+  }
   const context = await page.context().browser().newContext();
   await context.addInitScript(() => {
     window.previewWorkerCalls = 0;
