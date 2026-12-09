@@ -2,7 +2,7 @@ import { BOT_DIFFICULTIES, chooseBotAction } from './bots.ts';
 import type { BotDifficulty } from './bots.ts';
 import { applyAction, createGame, createLiveGame, decisionOwner } from './engine.ts';
 import type { Action, Game, Owner, Rng } from './engine.ts';
-import { createMatchStats, describe, matchSnapshot, trackTransition } from './statistics.ts';
+import { createMatchObserver, createMatchStats, describe, matchSnapshot, trackTransition } from './statistics.ts';
 import type { MatchSnapshot } from './statistics.ts';
 import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardId } from './cards.ts';
@@ -78,6 +78,7 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
   const rng = seededRng(job.seed), botRng = seededRng(job.seed ^ 0xa5a5a5a5);
   const game = (options.liveDeck ? createLiveGame : createGame)('bot', rng, [job.bots[0], job.bots[1]], options.recipe, options.openingBonus);
   const stats = createMatchStats(game);
+  const observer = createMatchObserver(stats);
   let current = game;
   const finish = (status: MatchRecord['status'], error?: string): MatchRecord => ({
     ...job, bots: [...job.bots], status, snapshot: matchSnapshot(current, stats), ...(error ? { error } : {}),
@@ -86,7 +87,7 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
     while (current.phase !== 'finished') {
       if (options.shouldCancel?.()) return finish('cancelled');
       if (!current.pending && current.phase === 'discard' && current.players[current.active].hand.length <= 7) {
-        current = applyAction(current, { type: 'end' }, rng);
+        current = applyAction(current, { type: 'end' }, rng, observer);
         continue;
       }
       if (stats.actions >= maxActions) return finish('limited', 'Action limit reached');
@@ -94,7 +95,7 @@ export async function simulateMatch(job: MatchJob, options: SimulationOptions = 
       // No fallback: results always measure the requested policy, or an explicit failure.
       const action = (options.chooseAction ?? chooseBotAction)(current, bot, botRng);
       if (!action) return finish('failed', 'Bot returned no action for a live game');
-      const next = applyAction(current, action, rng);
+      const next = applyAction(current, action, rng, observer);
       trackTransition(stats, current, next, action);
       current = next;
       // Headless matches do not retain the growing presentation history.

@@ -1,7 +1,7 @@
 import { PLAYABLE_CARD_BY_ID as CARDS } from './cards.ts';
 import type { CardId } from './cards.ts';
 import { decisionOwner } from './engine.ts';
-import type { Action, Game, Owner } from './engine.ts';
+import type { Action, Game, MatchObserver, Owner } from './engine.ts';
 
 export interface CardActions {
   spells: number;
@@ -18,6 +18,13 @@ export interface MatchStats {
   destroyed: [number, number];
   cardActions: [CardActions, CardActions];
   actionsObserved: boolean;
+  telemetry?: MatchTelemetry;
+}
+
+export interface MatchTelemetry {
+  firstDamageTurn: [number | null, number | null];
+  presence: [{ sum: number; samples: number }, { sum: number; samples: number }];
+  winReason?: 'health' | 'sanity' | 'both' | 'double-defeat';
 }
 
 export interface PlayerSnapshot {
@@ -36,11 +43,23 @@ export interface MatchSnapshot {
   turns: number;
   actions: number;
   players: [PlayerSnapshot, PlayerSnapshot];
+  telemetry?: MatchTelemetry;
 }
 
 export function createMatchStats(game: Game): MatchStats {
   const empty = (): CardActions => ({ spells: 0, equipment: 0, scraps: 0, discards: 0, plays: {} });
   return { first: game.active, actions: 0, summoned: [0, 0], destroyed: [0, 0], cardActions: [empty(), empty()], actionsObserved: true };
+}
+
+export function createMatchObserver(stats: MatchStats): MatchObserver {
+  const telemetry = stats.telemetry ??= { firstDamageTurn: [null, null], presence: [{ sum: 0, samples: 0 }, { sum: 0, samples: 0 }] };
+  return {
+    mageDamage(owner, turn) { telemetry.firstDamageTurn[owner] ??= turn; },
+    turnEnd(owner, creatures) {
+      const sample = telemetry.presence[owner];
+      sample.sum += creatures; sample.samples++;
+    },
+  };
 }
 
 // Observe committed transitions only, never speculative bot search states.
@@ -71,7 +90,17 @@ export function trackTransition(stats: MatchStats, before: Game, after: Game, ac
 }
 
 export function matchSnapshot(game: Game, stats: MatchStats): MatchSnapshot {
+  const telemetry = structuredClone(stats.telemetry);
+  if (telemetry && game.phase === 'finished' && game.winner !== undefined) {
+    const loser = game.players[game.winner === 0 ? 1 : 0];
+    const winner = game.players[game.winner];
+    if (winner.health <= 0 || winner.sanity <= 0) telemetry.winReason = 'double-defeat';
+    else if (loser.health <= 0 && loser.sanity <= 0) telemetry.winReason = 'both';
+    else if (loser.health <= 0) telemetry.winReason = 'health';
+    else if (loser.sanity <= 0) telemetry.winReason = 'sanity';
+  }
   return {
+    ...(telemetry ? { telemetry } : {}),
     first: stats.first, winner: game.winner, turns: game.turn, actions: stats.actions,
     players: game.players.map((player, owner) => ({
       name: player.name, health: player.health, sanity: player.sanity, turns: player.turns,
