@@ -91,7 +91,6 @@ function selectPair(a: BotDifficulty, b: BotDifficulty) {
 const metricLabels = {
   turns: 'Turnos de partida', summoned: 'Criaturas invocadas', destroyed: 'Criaturas propias destruidas', health: 'Vida final', sanity: 'Cordura final',
   spells: 'Hechizos lanzados', equipment: 'Armamentos jugados', scraps: 'Desguaces', discards: 'Descartes de limpieza',
-  spells10: 'Hechizos por 10 turnos propios', equipment10: 'Armamentos por 10 turnos propios', scraps10: 'Desguaces por 10 turnos propios', discards10: 'Descartes por 10 turnos propios',
 } as const;
 type Metric = keyof typeof metricLabels;
 
@@ -125,9 +124,7 @@ function dashboard() {
   const sample = (items: typeof obsA, metric: Metric) => items.flatMap(({ snapshot, player }) => {
     if (metric === 'turns') return [snapshot.turns];
     if (metric === 'summoned' || metric === 'destroyed' || metric === 'health' || metric === 'sanity') return [player[metric]];
-    const key = metric.replace(/10$/, '') as 'spells' | 'equipment' | 'scraps' | 'discards';
-    if (!player.cardActions || (metric.endsWith('10') && !player.turns)) return [];
-    return [player.cardActions[key] * (metric.endsWith('10') ? 10 / player.turns : 1)];
+    return player.cardActions ? [player.cardActions[metric]] : [];
   });
   const cumulative = (items: typeof obsA) => { let wins = 0; return items.map((item, i) => (wins += Number(item.won)) / (i + 1)); };
   const metrics = Object.keys(metricLabels) as Metric[];
@@ -137,7 +134,7 @@ function dashboard() {
   const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning]);
   if (comparisonKey !== nextKey) {
     charts.clear();
-    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4>${metric === 'destroyed' ? '<p>Son criaturas propias que salieron del tablero.</p>' : ''}<p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4>${metric === 'destroyed' ? '<p>Son criaturas propias que salieron del tablero.</p>' : ''}<p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}<article class="metric-card reason-card"><h4>Victorias por vida o por cordura</h4><p>Porcentaje sobre motivos conocidos.</p><div data-reasons></div></article>${(['firstDamage', 'presence'] as const).map(metric => `<article class="metric-card"><h4>${metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero'}</h4><p data-telemetry="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
     comparisonKey = nextKey;
   }
   results.querySelector('[data-score]')!.textContent = `${scoreText} Una muestra pequeña no basta para concluir que hay una diferencia de habilidad. Los resultados con semillas emparejadas están correlacionados y no prueban diferencias pequeñas.`;
@@ -162,9 +159,40 @@ function dashboard() {
     charts.update(`${metric}-box`, 'box', aValues, bValues, names, metricLabels[metric]);
     charts.update(`${metric}-histogram`, 'histogram', aValues, bValues, names, metricLabels[metric]);
   }
+  const sides = general ? [obsA] : [obsA, obsB];
+  const reasons = ['health', 'sanity', 'both', 'double-defeat'] as const;
+  const reasonLabels = ['Vida', 'Cordura', 'Vida y cordura', 'Doble derrota'];
+  results.querySelector('[data-reasons]')!.innerHTML = sides.map((items, i) => {
+    const wins = general ? games : items.filter(item => item.won);
+    const measured = wins.filter(item => item.snapshot.telemetry?.winReason);
+    const lane = general ? 'General' : `${i ? 'B' : 'A'}: ${names[i]}`;
+    const rows = reasons.map((reason, j) => {
+      const count = measured.filter(item => item.snapshot.telemetry?.winReason === reason).length;
+      return `<div class="reason-row" data-reason-row="${reasonLabels[j]}"><div class="reason-value"><span>${reasonLabels[j]}: ${count}</span><strong>${percent(count / measured.length)}</strong></div><div class="reason-track" aria-hidden="true"><span class="reason-bar" data-reason-bar style="width:${count / measured.length * 100}%"></span></div></div>`;
+    }).join('');
+    return `<div class="reason-lane" data-reason-lane="${escape(lane)}"><strong>${escape(lane)}</strong>${measured.length ? `<div class="reason-rows">${rows}</div>` : '<p>Sin datos</p>'}</div>`;
+  }).join('');
+  for (const metric of ['firstDamage', 'presence'] as const) {
+    const samples = sides.map(items => items.flatMap(({ snapshot, owner }) => {
+      const telemetry = snapshot.telemetry;
+      if (!telemetry) return [];
+      if (metric === 'firstDamage') { const turn = telemetry.firstDamageTurn[owner]; return turn === null ? [] : [turn]; }
+      const presence = telemetry.presence[owner];
+      return presence.samples ? [presence.sum / presence.samples] : [];
+    }));
+    results.querySelector(`[data-telemetry="${metric}"]`)!.textContent = sides.map((items, i) => {
+      const d = describe(samples[i]);
+      const measured = items.filter(item => item.snapshot.telemetry);
+      const never = measured.filter(item => item.snapshot.telemetry!.firstDamageTurn[item.owner] === null).length;
+      const stats = d.count ? `n=${d.count}, media ${number(d.mean)}, mediana ${number(d.median)}, IQR ${number(d.iqr)}, desv. est. ${number(d.std)}` : 'Sin datos';
+      return `${general ? '' : i ? 'B: ' : 'A: '}${stats}${metric === 'firstDamage' ? ` · Nunca causó daño: ${never}/${measured.length} medidos · cobertura ${measured.length}/${items.length}` : ` · cobertura ${d.count}/${items.length}`}`;
+    }).join(' | ');
+    const title = metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero';
+    for (const [suffix, kind] of [['', 'mean'], ['-box', 'box'], ['-histogram', 'histogram']] as const) charts.update(`${metric}${suffix}`, kind, samples[0], samples[1] ?? [], names, title);
+  }
   const rows = (s: typeof summaryA): [string, Distribution][] => [
     ['Turnos', s.turns], ['Criaturas invocadas', s.summoned], ['Criaturas propias destruidas', s.destroyed], ['Vida final', s.health], ['Cordura final', s.sanity], ['Rachas de victorias', s.winStreaks], ['Rachas de derrotas', s.lossStreaks],
-    ...(['spells', 'equipment', 'scraps', 'discards'] as const).flatMap(key => [[metricLabels[key], s.cardActions[key]], [metricLabels[`${key}10`], s.cardActions.per10Turns[key]]] as [string, Distribution][]),
+    ...(['spells', 'equipment', 'scraps', 'discards'] as const).map(key => [metricLabels[key], s.cardActions[key]] as [string, Distribution]),
   ];
   const exactSummaries = splitMirrorStarts ? [first, second] : [summaryA, summaryB];
   exact.innerHTML = general ? `<h4>General</h4><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${metrics.map(metric => `<tr><th>${metricLabels[metric]}</th>${values(describe(sample(metric === 'turns' ? games : obsA, metric)))}</tr>`).join('')}</tbody></table></div>` : '<p>Las rachas siguen el orden programado y se interrumpen ante una partida incompleta. En las distribuciones de rachas, n cuenta rachas observadas, su longitud se mide en partidas y la racha actual se incluye una vez.</p>' + exactSummaries.map((s, i) => `<h4>${escape(names[i])}</h4><p>Victorias ${s.wins}/${s.completed}; racha máxima ${s.maxWinStreak} victorias, ${s.maxLossStreak} derrotas; racha actual ${s.currentStreak.count} ${s.currentStreak.kind === 'win' ? 'victorias' : s.currentStreak.kind === 'loss' ? 'derrotas' : 'sin racha'}.</p><div class="scroll"><table class="table table-sm"><thead><tr><th>Medida</th><th>n</th><th>Mín.</th><th>Máx.</th><th>Media</th><th>Mediana</th><th>Desv. est.</th><th>IQR</th></tr></thead><tbody>${rows(s).map(([name, dist]) => `<tr><th>${name}</th>${values(dist)}</tr>`).join('')}</tbody></table></div>`).join('');

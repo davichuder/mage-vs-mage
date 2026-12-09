@@ -7,6 +7,16 @@
 .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .metric-card { min-width: 0; padding: 20px; border: 1px solid var(--color-base-300); border-radius: var(--radius-box); background: var(--color-base-200); }
 .metric-chart { height: 110px; min-width: 0; }
+.reason-card { container-type: inline-size; }
+.reason-card > p { margin-top: 6px; font-size: .875rem; color: var(--color-base-content); opacity: .8; }
+[data-reasons] { display: grid; gap: 24px; margin-top: 20px; }
+.reason-lane { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.reason-rows { display: grid; gap: 24px; margin-top: 16px; }
+@media (max-width: 600px) { .reason-rows { gap: 16px; } }
+.reason-value { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.reason-track { height: 9px; margin-top: 6px; background: var(--color-base-300); border-radius: 5px; overflow: hidden; }
+.reason-bar { display: block; height: 100%; background: var(--color-primary); }
+.reason-lane:nth-child(2) .reason-bar { background: var(--color-secondary); }
 .top-card-name { display: block; }
 .top-card-measure { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .top-card-track { display: block; flex: 1; min-width: 0; height: 6px; background: var(--color-base-300); border-radius: 3px; overflow: hidden; }
@@ -61,6 +71,9 @@
 .lab .top-cards > div:only-child { grid-column: 1 / -1; }
 .lab .top-cards [data-top] { display: grid; gap: 18px; margin-top: 12px; }
 .lab .top-cards [data-top] > li { min-width: 0; padding: 14px; border: 1px solid var(--color-base-300); border-radius: var(--radius-box); background: var(--color-base-200); overflow-wrap: anywhere; }
+.lab .metric-card, .lab .top-cards [data-top] > li { padding-block-start: 20px; }
+.lab .metric-card > h4 { margin-block-start: 0; }
+.lab .top-cards [data-top] > li > strong { display: block; }
 .lab .top-cards [data-top] > li > ul { display: grid; gap: 12px; margin-top: 12px; }
 @container (min-width: 540px) {
   .lab .top-cards [data-top] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

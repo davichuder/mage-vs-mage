@@ -5,6 +5,10 @@ import { effectNames } from './attack-effects.ts';
 export type Owner = 0 | 1;
 export type Phase = 'recharge' | 'scrap' | 'deploy' | 'move' | 'combat' | 'discard' | 'end-turn' | 'finished';
 export type Rng = () => number;
+export interface MatchObserver {
+  mageDamage(owner: Owner, turn: number): void;
+  turnEnd(owner: Owner, creatures: number): void;
+}
 export type Effect = NonNullable<import('./cards.ts').CardDefinition['attackEffect']>;
 type ChainGear = 'E05' | 'E20' | 'E35';
 const CHAIN_GEAR: ChainGear[] = ['E05', 'E20', 'E35'];
@@ -485,7 +489,7 @@ export function checkVictory(game: Game, rng: Rng = Math.random): boolean {
   return true;
 }
 
-function beginTurn(game: Game, rng: Rng): void {
+function beginTurn(game: Game, rng: Rng, observer?: MatchObserver): void {
   const player = game.players[game.active];
   player.turns++;
   player.scrapped = false;
@@ -508,6 +512,7 @@ function beginTurn(game: Game, rng: Rng): void {
   game.log.push({ text: `Turno ${game.turn}: ${player.name}.` });
   if (player.delirium > 0) {
     player.delirium--;
+    if (player.sanity > 0) observer?.mageDamage(other(game.active), game.turn);
     player.sanity = Math.max(0, player.sanity - 2);
     game.log.push({ text: `${player.name} pierde 2 de Cordura por Delirio.` });
     if (checkVictory(game, rng)) return;
@@ -521,10 +526,10 @@ function beginTurn(game: Game, rng: Rng): void {
   }
 }
 
-function nextTurn(game: Game, rng: Rng): void {
+function nextTurn(game: Game, rng: Rng, observer?: MatchObserver): void {
   for (const unit of game.units) delete unit.evadeAttempts;
   game.active = other(game.active);
-  beginTurn(game, rng);
+  beginTurn(game, rng, observer);
 }
 
 function cleanup(game: Game): void {
@@ -675,7 +680,7 @@ function changeController(game: Game, unit: Unit): void {
   }
 }
 
-function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): void {
+function play(game: Game, action: Action, rng: Rng, observer?: MatchObserver, freeSpell?: CardInstance): void {
   const player = game.players[game.active];
   const instance = freeSpell ?? player.hand.find(card => card.uid === action.card)!;
   const card = CARDS[instance.id];
@@ -693,7 +698,7 @@ function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): v
   else {
     if (card.spellEffect === 'recast') {
       const [recast] = player.grave.splice(player.grave.findIndex(c => c.uid === action.recast), 1);
-      play(game, action, rng, recast);
+      play(game, action, rng, observer, recast);
     }
     if (card.spellEffect === 'relay' || card.spellEffect === 'bounce-ally' || card.spellEffect === 'bounce-enemy') {
       const unit = unitById(game, action.target)!;
@@ -716,6 +721,7 @@ function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): v
     }
     if (card.opponentLoss) for (const [stat, amount] of card.opponentLoss) {
       const enemy = game.players[other(game.active)];
+      if ((stat === 'health' || stat === 'sanity') && amount > 0 && enemy[stat] > 0) observer?.mageDamage(game.active, game.turn);
       enemy[stat] = Math.max(0, enemy[stat] - amount);
     }
     if (card.spellEffect === 'damage-unit') damageUnit(game, unitById(game, action.target)!, 2);
@@ -800,6 +806,7 @@ function play(game: Game, action: Action, rng: Rng, freeSpell?: CardInstance): v
       const target = unitById(game, action.target)!;
       const enemy = game.players[target.owner];
       damageUnit(game, target, 2);
+      if (enemy.sanity > 0 && target.owner !== game.active) observer?.mageDamage(game.active, game.turn);
       enemy.sanity = Math.max(0, enemy.sanity - 2);
       game.log.push({ text: 'Proyección causa 2 a la criatura y 2 a la Cordura de su Mago.' });
     }
@@ -923,7 +930,7 @@ export function attackDamage(attacker: Unit, target: Unit | undefined, type: Att
   return { physical, mental, criticalType };
 }
 
-function attack(game: Game, action: Action, rng: Rng): void {
+function attack(game: Game, action: Action, rng: Rng, observer?: MatchObserver): void {
   const attacker = unitById(game, action.unit)!;
   const card = CARDS[attacker.card.id];
   const chain = game.chain;
@@ -968,6 +975,7 @@ function attack(game: Game, action: Action, rng: Rng): void {
   else {
     const victim = game.players[other(attacker.owner)];
     dealt = Math.min(victim.health, physical) + Math.min(victim.sanity, mental);
+    if (dealt > 0) observer?.mageDamage(attacker.owner, game.turn);
     victim.health = Math.max(0, victim.health - physical);
     victim.sanity = Math.max(0, victim.sanity - mental);
   }
@@ -1027,7 +1035,7 @@ function applyEffect(game: Game, effect: Effect, rng: Rng): void {
   game.log.push({ text: `${effect === 'bleed' ? 'Hemorragia' : effectNames[effect]} aplicado.` });
 }
 
-export function applyAction(game: Game, action: Action, rng: Rng = Math.random): Game {
+export function applyAction(game: Game, action: Action, rng: Rng = Math.random, observer?: MatchObserver): Game {
   if (!legalActions(game).some(candidate => actionKey(candidate) === actionKey(action))) throw new Error('Acción no disponible en este momento.');
   const next = structuredClone(game);
   const player = next.players[next.active];
@@ -1056,10 +1064,11 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
         for (const unit of next.units) {
           if (unit.owner === next.active && unit.printed?.['false-promise'] !== undefined && unit.printed['false-promise'] <= player.turns) delete unit.printed['false-promise'];
         }
-        if (!doomed.length || !checkVictory(next, rng)) nextTurn(next, rng);
+        observer?.turnEnd(next.active, next.units.filter(unit => unit.owner === next.active).length);
+        if (!doomed.length || !checkVictory(next, rng)) nextTurn(next, rng, observer);
       }
       break;
-    case 'play': play(next, action, rng); break;
+    case 'play': play(next, action, rng, observer); break;
     case 'scrap': {
       const card = player.grave.find(card => card.uid === action.card)!;
       player.grave = player.grave.filter(c => c.uid !== card.uid);
@@ -1083,7 +1092,7 @@ export function applyAction(game: Game, action: Action, rng: Rng = Math.random):
       completeMove(next, pending.target, pending.cell);
       break;
     }
-    case 'attack': attack(next, action, rng); break;
+    case 'attack': attack(next, action, rng, observer); break;
     case 'choose-chain': next.chain!.gear = action.choice as ChainGear; next.pending = undefined; break;
     case 'roll-chain': {
       const chain = next.chain!;
