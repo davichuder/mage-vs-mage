@@ -1,4 +1,3 @@
-import './lab.css';
 import { BOT_DIFFICULTIES } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
 import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
