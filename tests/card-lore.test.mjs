@@ -75,7 +75,11 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.match(sheet.innerHTML, /Botas de Marcha/);
     assert.match(sheet.innerHTML, /data-piece="N01"/);
     assert.match(sheet.innerHTML, /Balanza Vital/);
-    assert.match(sheet.innerHTML, /Mazo inicial[\s\S]+60 cartas[\s\S]+Inventario de cartas/);
+    assert.match(sheet.innerHTML, /<h2 id="reference-title">Colección completa<\/h2>/);
+    assert.doesNotMatch(sheet.innerHTML, /<h3>Mazo inicial<\/h3>|Se sortea al comenzar cada duelo\./);
+    assert.equal(sheet.articles.length, 198);
+    assert.equal((sheet.innerHTML.match(/<p>Vigente<\/p>/g) ?? []).length, 156);
+    assert.equal((sheet.innerHTML.match(/<p>Histórica<\/p>/g) ?? []).length, 42);
     assert.equal(sheet.count.textContent, '198 diseños');
     const body = sheet.buttons.find(button => button.dataset.familyFilter === 'body');
     sheet.listeners.click({ target: body });
@@ -89,14 +93,15 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.match(kappa, /<summary>Lore<\/summary>/);
     assert.doesNotMatch(kappa, /Con 3–5, elige un efecto válido/);
 
-    assert.match(headerForTest(), /data-deck[^>]*>Mazo<\/button>/);
+    assert.match(headerForTest(), /class="btn btn-ghost btn-sm" data-deck>Colección completa<\/button>/);
     assert.doesNotMatch(headerForTest(), /data-my-deck/);
-    assert.match(headerForTest(true), /data-deck[^>]*>Mazo<\/button>/);
-    assert.match(headerForTest(true), /class="btn btn-ghost btn-sm" data-my-deck>Mi mazo<\/button>/);
+    assert.match(headerForTest(true), /class="btn btn-ghost btn-sm" data-deck>Colección completa<\/button>/);
+    assert.match(headerForTest(true), /class="btn btn-ghost btn-sm" data-my-deck>Mazo inicial<\/button>/);
     matchForTest();
     const click = dataset => app.listeners.click({ target: { closest: () => ({ dataset }) }, preventDefault() {} });
     click({ myDeck: '' });
-    assert.match(sheet.innerHTML, /Mi mazo/);
+    assert.match(sheet.innerHTML, /<h2 id="reference-title">Mazo inicial<\/h2>/);
+    assert.match(sheet.innerHTML, /Composición inicial compartida, sin orden ni manos\./);
     assertFilterGroups();
     assert.ok(sheet.buttons.every(button => button.pressed === 'true'));
     assert.equal(sheet.articles.length, 2);
@@ -113,6 +118,8 @@ test('card reference preserves rules and presents origin and closed lore', async
     assert.ok(sheet.articles.every(article => article.hidden === (article.dataset.family === 'body' || article.dataset.kind === 'creature')));
     assert.equal(sheet.count.textContent, `${sheet.articles.filter(article => !article.hidden).length} diseños`);
     click({ deck: '' });
+    assert.match(sheet.innerHTML, /<h2 id="reference-title">Colección completa<\/h2>/);
+    assert.doesNotMatch(sheet.innerHTML, /<h3>Mazo inicial<\/h3>|\b[123] copias?\b/);
     assert.equal(sheet.articles.length, 198);
     assert.ok(sheet.buttons.every(button => button.pressed === 'true'));
     const kind = sheet.buttons.find(button => button.dataset.kindFilter === 'creature');
