@@ -42,6 +42,9 @@ let spectator = false;
 let spectatorBots: [BotDifficulty, BotDifficulty] = [BOT_DIFFICULTIES[0].id, BOT_DIFFICULTIES[0].id];
 let spectatorPaused = false;
 let spectatorStep = false;
+type SpectatorFrame = { game: Game; effect: string; message: string; fallback: string };
+let spectatorHistory: SpectatorFrame[] = [];
+let spectatorCursor = 0;
 const spectatorSpeeds = [0.25, 0.5, 1, 2, 3, 4];
 let spectatorSpeed = 2;
 let stats: MatchStats | undefined;
@@ -367,6 +370,13 @@ function describeAction(action: Action): string {
   return 'Resolver acción';
 }
 
+function spectatorControls(): string {
+  const previousDisabled = spectatorCursor === 0;
+  const nextDisabled = !spectatorPaused || spectatorStep || (spectatorCursor === spectatorHistory.length - 1 && game?.phase === 'finished');
+  const toggle = spectatorPaused ? 'Reanudar' : 'Pausar';
+  return `<div class="spectator-controls"><label for="spectator-speed">Velocidad: <output data-spectator-speed-value for="spectator-speed">x${spectatorSpeeds[spectatorSpeed]}</output></label><input class="range range-primary spectator-speed" id="spectator-speed" data-spectator-speed type="range" min="0" max="5" step="1" value="${spectatorSpeed}" aria-valuetext="x${spectatorSpeeds[spectatorSpeed]}"><div class="spectator-buttons"><span title="Paso anterior"><button class="btn" data-spectator-previous aria-label="Paso anterior" title="Paso anterior" ${previousDisabled ? 'disabled' : ''}>⏮</button></span><span title="${toggle}"><button class="btn" data-spectator-pause aria-label="${toggle}" title="${toggle}">${spectatorPaused ? '▶' : '⏸'}</button></span><span title="Paso siguiente"><button class="btn" data-spectator-step aria-label="Paso siguiente" title="Paso siguiente" ${nextDisabled ? 'disabled' : ''}>⏭</button></span></div></div>`;
+}
+
 function commandPanel(): string {
   const state = game!;
   const owner = decisionOwner(state);
@@ -376,9 +386,9 @@ function commandPanel(): string {
   let content = '';
   if (state.phase === 'finished') {
     const result = matchSnapshot(state, stats!);
-    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><div class="victory-stats"><section class="victory-stat-card"><h3>Partida</h3><dl><div><dt>Turnos</dt><dd>${result.turns}</dd></div><div><dt>Comenzó</dt><dd>${escape(result.players[result.first].name)}</dd></div></dl></section>${result.players.map(player => `<section class="victory-stat-card"><h3>${escape(player.name)}</h3><dl><div><dt>Vida</dt><dd>${player.health}</dd></div><div><dt>Cordura</dt><dd>${player.sanity}</dd></div><div><dt>Invocadas</dt><dd>${player.summoned}</dd></div><div><dt>Criaturas propias destruidas</dt><dd>${player.destroyed}</dd></div></dl></section>`).join('')}</div><button class="btn btn-primary" data-restart>Nueva partida</button><button class="btn btn-ghost mt-2" data-exit>Salir</button></div>`;
+    content = `<div class="victory-panel">${glyph(undefined, true)}<p>El duelo ha terminado</p><h2>${escape(state.players[state.winner!].name)} gana</h2><div class="victory-stats"><section class="victory-stat-card"><h3>Partida</h3><dl><div><dt>Turnos</dt><dd>${result.turns}</dd></div><div><dt>Comenzó</dt><dd>${escape(result.players[result.first].name)}</dd></div></dl></section>${result.players.map(player => `<section class="victory-stat-card"><h3>${escape(player.name)}</h3><dl><div><dt>Vida</dt><dd>${player.health}</dd></div><div><dt>Cordura</dt><dd>${player.sanity}</dd></div><div><dt>Invocadas</dt><dd>${player.summoned}</dd></div><div><dt>Criaturas propias destruidas</dt><dd>${player.destroyed}</dd></div></dl></section>`).join('')}</div>${spectator ? spectatorControls() : ''}<button class="btn btn-primary" data-restart>Nueva partida</button><button class="btn btn-ghost mt-2" data-exit>Salir</button></div>`;
   } else if (busy) {
-    content = spectator ? `<div class="bot-status"><h2>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</h2><p>Las manos y los mazos permanecen ocultos.</p><button class="btn" data-spectator-pause>${spectatorPaused ? 'Reanudar' : 'Pausar'}</button> <button class="btn" data-spectator-step ${!spectatorPaused || spectatorStep ? 'disabled' : ''}>Avanzar una acción</button><label for="spectator-speed">Velocidad: <output data-spectator-speed-value for="spectator-speed">x${spectatorSpeeds[spectatorSpeed]}</output></label><input class="range range-primary spectator-speed" id="spectator-speed" data-spectator-speed type="range" min="0" max="5" step="1" value="${spectatorSpeed}" aria-valuetext="x${spectatorSpeeds[spectatorSpeed]}"></div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
+    content = spectator ? `<div class="bot-status"><h2 class="spectator-heading"><span data-spectator-title>${spectatorPaused ? 'Duelo en pausa' : 'Los bots están jugando'}</span><span aria-hidden="true">Duelo en pausa</span><span aria-hidden="true">Los bots están jugando</span></h2><p>Las manos y los mazos permanecen ocultos.</p>${spectatorControls()}</div>` : `<div class="bot-status"><span class="thinking-dot" aria-hidden="true"></span><h2>El bot está decidiendo</h2><p>${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.description)} No tiene acceso a la información privada de tu mano ni de tu mazo.</p></div>`;
   } else if (state.pending?.kind === 'insight') {
     const insight = privateInsight(state, viewer);
     if (insight) {
@@ -475,6 +485,14 @@ function handoffScreen(): string {
 }
 
 function render(): void {
+  const liveGame = game;
+  const liveEffect = effectNotice, liveMessage = message, liveFallback = fallbackNotice;
+  const frame = spectator ? spectatorHistory[spectatorCursor] : undefined;
+  if (frame) { game = frame.game; effectNotice = frame.effect; message = frame.message; fallbackNotice = frame.fallback; }
+  try { renderView(); } finally { game = liveGame; effectNotice = liveEffect; message = liveMessage; fallbackNotice = liveFallback; }
+}
+
+function renderView(): void {
   const focused = (document.activeElement as HTMLElement | null)?.dataset.focusKey;
   if (focused) returnFocusKey = focused;
   foreground = '';
@@ -521,6 +539,8 @@ function start(mode: Game['mode']): void {
   spectatorPaused = false; spectatorStep = false;
   viewer = mode === 'bot' ? 0 : undefined;
   message = ''; fallbackNotice = ''; resetSelection();
+  spectatorHistory = spectator ? [{ game, effect: '', message: '', fallback: '' }] : [];
+  spectatorCursor = 0;
   if (spectator) { render(); scheduleBot(); return; }
   initiativePresentation = true; rollQueue = [...(game.rolls ?? [])];
   advanceRoll();
@@ -549,6 +569,7 @@ function scheduleVeryHard(expectedGame: Game): void {
     if (action && game === expectedGame) {
       perform(action);
       ({ message, fallbackNotice } = fallbackMessages(spectator));
+      if (spectator) spectatorHistory[spectatorCursor].fallback = fallbackNotice;
       render();
     }
     return;
@@ -566,6 +587,7 @@ function scheduleVeryHard(expectedGame: Game): void {
     if (fallback) {
       perform(fallback);
       ({ message, fallbackNotice } = fallbackMessages(spectator));
+      if (spectator) spectatorHistory[spectatorCursor].fallback = fallbackNotice;
       render();
     }
   };
@@ -619,6 +641,11 @@ function perform(action: Action): void {
     viewer = nextViewer(game, viewer);
     if (viewer === undefined) document.querySelector('#reference-dialog')?.remove();
     message = ''; resetSelection();
+    if (spectator) {
+      const frame = { game, effect: effectNotice, message, fallback: fallbackNotice };
+      if (cleanup) spectatorHistory[spectatorCursor] = frame;
+      else { spectatorHistory.push(frame); spectatorCursor = spectatorHistory.length - 1; }
+    }
     rollQueue = game.rolls?.slice(previousRolls) ?? [];
     if (rollQueue.length && !spectator) { initiativePresentation = false; advanceRoll(); return; }
   } catch (error) {
@@ -629,8 +656,19 @@ function perform(action: Action): void {
 
 function scheduleBot(): void {
   clearTimeout(botTimer);
-  if (!game || shownRoll || game.phase === 'finished' || (game.mode === 'hotseat' && viewer === undefined)) return;
+  if (!game || shownRoll) return;
   if (!mayAdvance(spectator, spectatorPaused, spectatorStep)) return;
+  if (spectator && spectatorCursor < spectatorHistory.length - 1) {
+    const expectedGame = game;
+    botTimer = setTimeout(() => {
+      if (game !== expectedGame || !mayAdvance(spectator, spectatorPaused, spectatorStep)) return;
+      spectatorCursor++;
+      spectatorStep = false;
+      render(); scheduleBot();
+    }, 500 / spectatorSpeeds[spectatorSpeed]);
+    return;
+  }
+  if (game.phase === 'finished' || (game.mode === 'hotseat' && viewer === undefined)) return;
   if (!spectator && !game.pending && game.phase === 'discard' && game.players[game.active].hand.length <= 7) {
     phaseNotice = true;
     const expectedGame = game;
@@ -658,7 +696,7 @@ function scheduleBot(): void {
 }
 
 function exitMatch(): void {
-  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; initialDeck = []; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
+  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; spectatorHistory = []; spectatorCursor = 0; initialDeck = []; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
   app.querySelector<HTMLElement>('[data-start="bot"]')?.focus();
 }
 
@@ -819,9 +857,10 @@ app.addEventListener('submit', event => {
   if (event.target.reportValidity()) start('hotseat');
 });
 app.addEventListener('click', event => {
-  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-my-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-pause],[data-spectator-step]');
+  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-my-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-previous],[data-spectator-pause],[data-spectator-step]');
   if (!element) return;
   event.preventDefault();
+  const presented = (spectator ? spectatorHistory[spectatorCursor]?.game : undefined) ?? game;
   if ('start' in element.dataset) {
     if (element.dataset.start === 'spectator') { spectatorSetup = true; render(); }
     else if (element.dataset.start === 'hotseat') { localSetup = true; render(); }
@@ -834,11 +873,11 @@ app.addEventListener('click', event => {
   if ('myDeck' in element.dataset && game) { showDeck(true); return; }
   if ('infoCard' in element.dataset) {
     const card = CARD_BY_ID[element.dataset.infoCard!];
-    if (card) dialog(`Información · ${card.name}`, cardReference(card, game ? privateHandOwner(game, viewer) : undefined));
+    if (card) dialog(`Información · ${card.name}`, cardReference(card, presented && !spectator ? privateHandOwner(presented, viewer) : undefined));
     return;
   }
   if ('rollNext' in element.dataset && shownRoll && rollRevealed) { advanceRoll(); return; }
-  if ('ready' in element.dataset && game && !shownRoll) { viewer = decisionOwner(game); render(); scheduleBot(); return; }
+  if ('ready' in element.dataset && game && !shownRoll && !spectator) { viewer = decisionOwner(game); render(); scheduleBot(); return; }
   if ('home' in element.dataset && !game) return;
   if ('restart' in element.dataset && game) {
     if (game.phase === 'finished') start(game.mode); else confirmRestart();
@@ -848,17 +887,17 @@ app.addEventListener('click', event => {
     if (game.phase === 'finished') exitMatch(); else confirmExit();
     return;
   }
-  if (spectator && 'spectatorPause' in element.dataset) {
-    spectatorPaused = !spectatorPaused; spectatorStep = false;
-    clearTimeout(botTimer); cancelBotWorker(); render(); scheduleBot(); return;
-  }
-  if (spectator && 'spectatorStep' in element.dataset && spectatorPaused && !spectatorStep) {
-    spectatorStep = true; render(); scheduleBot(); return;
+  if (spectator && ('spectatorPrevious' in element.dataset || 'spectatorPause' in element.dataset || 'spectatorStep' in element.dataset)) {
+    clearTimeout(botTimer); cancelBotWorker();
+    if ('spectatorPrevious' in element.dataset && spectatorCursor > 0) { spectatorPaused = true; spectatorStep = false; spectatorCursor--; }
+    else if ('spectatorPause' in element.dataset) { spectatorPaused = !spectatorPaused; spectatorStep = false; }
+    else if ('spectatorStep' in element.dataset && spectatorPaused && !spectatorStep) spectatorStep = true;
+    render(); scheduleBot(); return;
   }
   if (!game || shownRoll || (game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished')) return;
   if ('cancelSelection' in element.dataset) { resetSelection(); render(); return; }
   if ('zone' in element.dataset) {
-    const player = game.players[Number(element.dataset.zone) as Owner];
+    const player = presented!.players[Number(element.dataset.zone) as Owner];
     const zone = element.dataset.zoneKind === 'exile' ? 'exile' : 'grave';
     dialog(`${zone === 'grave' ? 'Cementerio' : 'Exilio'} · ${player.name}`, publicZone(player[zone], card => cardFace(card, Number(element.dataset.zone) as Owner)));
     return;
