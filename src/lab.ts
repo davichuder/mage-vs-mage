@@ -4,7 +4,7 @@ import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
 import { starterResults, observations, orientPair, pooledObservations, pooledGames, progressPercent, renderTopCards } from './game/lab-data.ts';
-import { createCharts } from './game/lab-charts.ts';
+import { createCharts, hasDensity } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, receive, requestCancel } from './game/batch-session.ts';
 import type { Session } from './game/batch-session.ts';
@@ -94,6 +94,8 @@ const metricLabels = {
 } as const;
 type Metric = keyof typeof metricLabels;
 
+const distributionCharts = (metric: string) => `<p>Distribución</p><div class="metric-chart" data-chart="${metric}"></div><div class="distribution-stat" data-stat="${metric}-std"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><div class="distribution-stat" data-stat="${metric}-iqr"></div><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div><div class="distribution-stat" data-stat="${metric}-count"></div><p class="density-note" data-density="${metric}"></p>`;
+
 function dashboard() {
   const records = session.records;
   syncScope();
@@ -134,7 +136,7 @@ function dashboard() {
   const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning]);
   if (comparisonKey !== nextKey) {
     charts.clear();
-    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4>${metric === 'destroyed' ? '<p>Son criaturas propias que salieron del tablero.</p>' : ''}<p data-summary="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p data-histogram-caption>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}<article class="metric-card reason-card"><h4>Victorias por vida o por cordura</h4><p>Porcentaje sobre motivos conocidos.</p><div data-reasons></div></article>${(['firstDamage', 'presence'] as const).map(metric => `<article class="metric-card"><h4>${metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero'}</h4><p data-telemetry="${metric}"></p><div class="metric-chart" data-chart="${metric}"></div><p>Diagrama de caja</p><div class="distribution-chart" data-chart="${metric}-box"></div><p>◆ media · línea: mediana</p><p>Histograma</p><div class="distribution-chart" data-chart="${metric}-histogram"></div></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}" hidden></p>${distributionCharts(metric)}</article>`).join('')}<article class="metric-card reason-card"><h4>Victorias por vida o por cordura</h4><p>Porcentaje sobre motivos conocidos.</p><div data-reasons></div></article>${(['firstDamage', 'presence'] as const).map(metric => `<article class="metric-card"><h4>${metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero'}</h4>${distributionCharts(metric)}<p data-telemetry="${metric}"></p></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
     comparisonKey = nextKey;
   }
   results.querySelector('[data-score]')!.textContent = `${scoreText} Una muestra pequeña no basta para concluir que hay una diferencia de habilidad. Los resultados con semillas emparejadas están correlacionados y no prueban diferencias pequeñas.`;
@@ -148,6 +150,19 @@ function dashboard() {
       }).join('')}</ul>`;
     }
   }
+  const updateDistributionStats = (metric: string, samples: number[][]) => {
+    const descriptions = samples.map(describe);
+    for (const [key, label, get] of [
+      ['std', 'Desvío estándar (DE)', (d: Distribution) => d.std],
+      ['iqr', 'Rango intercuartílico (IQR)', (d: Distribution) => d.iqr],
+      ['count', 'Muestras (n)', (d: Distribution) => d.count],
+    ] as const) {
+      results.querySelector(`[data-stat="${metric}-${key}"]`)!.textContent = `${label}: ${descriptions.map((d, i) => `${general ? '' : `${i ? 'B' : 'A'}: `}${d.count ? number(get(d)) : key === 'count' ? '0' : 'Sin datos'}`).join(' · ')}`;
+    }
+    const note = results.querySelector<HTMLElement>(`[data-density="${metric}"]`)!;
+    note.textContent = samples.flatMap((values, i) => values.length && !hasDensity(values) ? [`${general ? '' : `${i ? 'B' : 'A'}: `}Observaciones; muestra insuficiente o constante para densidad`] : []).join(' · ');
+    note.hidden = !note.textContent;
+  };
   const summaries = general ? [summarizeBot(records, undefined)] : [summaryA, summaryB];
   summaries.forEach((summary, i) => { results.querySelector(`[data-top="${i}"]`)!.innerHTML = renderTopCards(summary.cardActions.top); });
   charts.update('trend', 'line', cumulative(general ? initiative : obsA), cumulative(obsB), names, 'Victorias acumuladas');
@@ -155,6 +170,7 @@ function dashboard() {
     const aValues = sample(general && metric === 'turns' ? games : obsA, metric), bValues = sample(obsB, metric);
     const distributions = (general ? [aValues] : [aValues, bValues]).map(describe);
     results.querySelector(`[data-summary="${metric}"]`)!.textContent = distributions.map((d, i) => `${general ? '' : i ? 'B: ' : 'A: '}n=${d.count}, media ${number(d.mean)}, mediana ${number(d.median)}, IQR ${number(d.iqr)}, desv. est. ${number(d.std)}`).join(' · ');
+    updateDistributionStats(metric, general ? [aValues] : [aValues, bValues]);
     charts.update(metric, 'mean', aValues, bValues, names, metricLabels[metric]);
     charts.update(`${metric}-box`, 'box', aValues, bValues, names, metricLabels[metric]);
     charts.update(`${metric}-histogram`, 'histogram', aValues, bValues, names, metricLabels[metric]);
@@ -184,9 +200,10 @@ function dashboard() {
       const d = describe(samples[i]);
       const measured = items.filter(item => item.snapshot.telemetry);
       const never = measured.filter(item => item.snapshot.telemetry!.firstDamageTurn[item.owner] === null).length;
-      const stats = d.count ? `n=${d.count}, media ${number(d.mean)}, mediana ${number(d.median)}, IQR ${number(d.iqr)}, desv. est. ${number(d.std)}` : 'Sin datos';
-      return `${general ? '' : i ? 'B: ' : 'A: '}${stats}${metric === 'firstDamage' ? ` · Nunca causó daño: ${never}/${measured.length} medidos · cobertura ${measured.length}/${items.length}` : ` · cobertura ${d.count}/${items.length}`}`;
+      const missing = d.count ? '' : 'Sin datos · ';
+      return `${general ? '' : i ? 'B: ' : 'A: '}${missing}${metric === 'firstDamage' ? `Nunca causó daño: ${never}/${measured.length} medidos · cobertura ${measured.length}/${items.length}` : `cobertura ${d.count}/${items.length}`}`;
     }).join(' | ');
+    updateDistributionStats(metric, samples);
     const title = metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero';
     for (const [suffix, kind] of [['', 'mean'], ['-box', 'box'], ['-histogram', 'histogram']] as const) charts.update(`${metric}${suffix}`, kind, samples[0], samples[1] ?? [], names, title);
   }

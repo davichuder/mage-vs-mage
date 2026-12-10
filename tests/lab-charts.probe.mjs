@@ -140,7 +140,7 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
           const labels = id.endsWith('-histogram') ? [...svg?.querySelectorAll('text') ?? []].map(text => text.textContent).filter(text => /^[[(]/.test(text)) : [];
           const integerLabels = !id.endsWith('-histogram') || (labels.length > 0 && labels.every(text => /^\[-?\d+, -?\d+[)\]]$/.test(text)) && card.querySelector('[data-histogram-caption]')?.textContent === 'Histograma');
           const title = host.previousElementSibling, legend = host.nextElementSibling;
-          const boxOrder = !id.endsWith('-box') || (title?.textContent === 'Diagrama de caja' && legend?.textContent === '◆ media · línea: mediana' && title.getBoundingClientRect().height > 0 && legend.getBoundingClientRect().height > 0 && title.getBoundingClientRect().bottom <= rect.top && rect.bottom <= legend.getBoundingClientRect().top);
+          const boxOrder = !id.endsWith('-box') || (title?.textContent === 'Diagrama de caja' && legend?.textContent.startsWith('Rango intercuartílico (IQR):') && title.getBoundingClientRect().height > 0 && legend.getBoundingClientRect().height > 0 && title.getBoundingClientRect().bottom <= rect.top && rect.bottom <= legend.getBoundingClientRect().top);
           return !host.closest('details') && rect.width > 0 && rect.height > 0 && rect.right <= card.getBoundingClientRect().right && drawable && integerLabels && boxOrder ? [] : [id];
         });
       });

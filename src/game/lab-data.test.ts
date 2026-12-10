@@ -80,6 +80,7 @@ test('histogram uses shared integer intervals with exact boundary counts', async
   const pair = histogram([1.2, 2, 3.9, 4], [1, 2.5, 4]);
   assert.deepEqual(pair.xAxis.data, ['[1, 2)', '[2, 3)', '[3, 4]']);
   assert.deepEqual(pair.series.map(series => series.data), [[1, 1, 2], [1, 1, 1]]);
+  assert.deepEqual((pair.series as unknown as { label: { formatter: string } }[]).map(series => series.label.formatter), ['A', 'B']);
   assert.match(pair.aria.label.description, /\[1, 2\).*A 1, B 1/);
   assert.match(pair.aria.label.description, /\[3, 4\].*A 2, B 1/);
   for (const data of [[4], [4.5], []]) {

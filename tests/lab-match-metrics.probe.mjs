@@ -76,7 +76,11 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
     const expectedNeighbors = suppliedPage.viewportSize().width > 1050 ? 2 : suppliedPage.viewportSize().width > 600 ? 1 : 0;
     if (geometry.neighbors.length !== expectedNeighbors || geometry.neighbors.some(rect => Math.abs(rect.width - geometry.card.width) > 1 || Math.abs(rect.height - geometry.card.height) > 1) || (!expectedNeighbors && (Math.abs(geometry.card.width - geometry.grid.width) > 1 || geometry.bottom > 30))) throw Error(`Unexpected metric card grid geometry: ${JSON.stringify(geometry)}`);
     if (geometry.rows.some((row, i) => Math.abs(row.ratio - (i < 2 ? .5 : 0)) > .02)) throw Error(`Painted bar proportions wrong: ${JSON.stringify(geometry)}`);
-    if (!general.reasons.includes('Vida: 1') || !general.reasons.includes('Cordura: 1') || !general.firstDamage.includes('Nunca causó daño: 3/4') || !general.presence.includes('n=4, media 1') || !general.presence.includes('4/6')) throw Error(`Unexpected mixed General: ${JSON.stringify(general)}`);
+    if (!general.reasons.includes('Vida: 1') || !general.reasons.includes('Cordura: 1') || !general.firstDamage.includes('Nunca causó daño: 3/4') || !general.presence.includes('4/6')) throw Error(`Unexpected mixed General: ${JSON.stringify(general)}`);
+    const presenceCount = page.locator('[data-stat="presence-count"]');
+    if (!await presenceCount.isVisible() || await presenceCount.innerText() !== 'Muestras (n): 4') throw Error(`Unexpected presence count: ${await presenceCount.textContent()}`);
+    const presenceLabel = await page.locator('[data-chart="presence"]').evaluate(host => host.getAttribute('aria-label') || host.querySelector('svg')?.getAttribute('aria-label'));
+    if (!/General: n=4, media 1(?:,|\.)/.test(presenceLabel || '')) throw Error(`Unexpected presence mean: ${presenceLabel}`);
     for (const id of ['firstDamage', 'presence']) for (const suffix of ['', '-box', '-histogram']) {
       const host = page.locator(`[data-chart="${id}${suffix}"]`);
       if (!await host.locator('svg').count() || !(await host.boundingBox())?.width) throw Error(`Missing chart ${id}${suffix}`);

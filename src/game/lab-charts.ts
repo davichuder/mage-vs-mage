@@ -1,15 +1,16 @@
 import { init, use } from 'echarts/core.js';
 import type { EChartsCoreOption, EChartsType } from 'echarts/core.js';
-import { BarChart, BoxplotChart, LineChart, ScatterChart } from 'echarts/charts.js';
+import { BarChart, BoxplotChart, CustomChart, LineChart, ScatterChart } from 'echarts/charts.js';
 import { AriaComponent, GridComponent, TooltipComponent } from 'echarts/components.js';
 import { SVGRenderer } from 'echarts/renderers.js';
 import { describe } from './statistics.ts';
 
-use([BarChart, BoxplotChart, LineChart, ScatterChart, AriaComponent, GridComponent, TooltipComponent, SVGRenderer]);
+use([BarChart, BoxplotChart, CustomChart, LineChart, ScatterChart, AriaComponent, GridComponent, TooltipComponent, SVGRenderer]);
 
 type Kind = 'mean' | 'box' | 'histogram' | 'line';
 type Palette = { a: string; b: string; text: string; muted: string; grid: string; surface: string };
 const format = (value: number) => value.toLocaleString('es', { maximumFractionDigits: 2 });
+export const hasDensity = (values: readonly number[]) => values.length >= 8 && new Set(values).size >= 3;
 
 export function chartOption(kind: Kind, a: readonly number[], b: readonly number[], names: readonly string[], caption: string, palette: Palette): EChartsCoreOption {
   const samples = (names.length === 1 ? [a] : [a, b]).map(values => values.filter(Number.isFinite));
@@ -21,8 +22,8 @@ export function chartOption(kind: Kind, a: readonly number[], b: readonly number
     if (kind === 'line') return `${prefix}, tasa final ${values[values.length - 1] * 100} %`;
     if (kind === 'histogram') return prefix;
     const d = describe(values);
-    if (kind === 'mean') return `${prefix}, media ${d.mean}`;
-    return `${prefix}, mínimo ${d.min}, Q1 ${d.q1}, mediana ${d.median}, Q3 ${d.q3}, máximo ${d.max}, media ${d.mean}`;
+    if (kind === 'mean') return `${prefix}, media ${d.mean}, ${hasDensity(values) ? 'densidad estimada' : 'observaciones; muestra insuficiente o constante para densidad'}`;
+    return `${prefix}, mínimo ${d.min}, Q1 ${d.q1}, mediana ${d.median}, Q3 ${d.q3}, máximo ${d.max}`;
   });
   const category = { type: 'category', axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: palette.muted, fontSize: 12 } };
   const value = { type: 'value', axisLabel: { color: palette.muted, fontSize: 11, formatter: format }, splitLine: { lineStyle: { color: palette.grid, type: 'dashed' } } };
@@ -30,16 +31,52 @@ export function chartOption(kind: Kind, a: readonly number[], b: readonly number
     animation: false,
     textStyle: { fontFamily: 'Segoe UI, system-ui, sans-serif', color: palette.text },
     color: colors,
-    aria: { enabled: true, label: { description: `${caption}. ${descriptions.join('; ')}.` } },
+    aria: { enabled: true, label: { description: `${kind === 'mean' ? 'Distribución. ' : ''}${caption}. ${descriptions.join('; ')}.` } },
     grid: { left: 12, right: 22, top: 12, bottom: 8, outerBoundsMode: 'same' },
     tooltip: { trigger: 'item', confine: true, backgroundColor: palette.surface, borderColor: palette.grid, textStyle: { color: palette.text }, renderMode: 'richText',
       valueFormatter: (v: unknown) => typeof v === 'number' ? format(v) : String(v),
     },
   };
   if (kind === 'mean') {
-    return { ...option, xAxis: value, yAxis: { ...category, inverse: true, data: categories }, series: [{
-      type: 'bar', name: 'Media', barWidth: 19,
-      data: samples.map((values, i) => ({ name: names[i], value: describe(values).mean, itemStyle: { color: colors[i], borderRadius: [0, 3, 3, 0] } })),
+    // A triangular kernel over the observed range; avoid inventing density for sparse or constant data.
+    const dense = samples.map(hasDensity);
+    const curves = samples.map((values, i) => {
+      if (!dense[i]) return [];
+      const { min, max } = describe(values);
+      const lo = min!, hi = max!, bandwidth = (hi - lo) / 4;
+      const points = Array.from({ length: 33 }, (_, j) => {
+        const x = lo + (hi - lo) * j / 32;
+        return [x, values.reduce((sum, v) => sum + Math.max(0, 1 - Math.abs(x - v) / bandwidth), 0)] as const;
+      });
+      const peak = Math.max(...points.map(point => point[1]));
+      return points.map(([x, density]) => [x, density / peak] as const);
+    });
+    const densitySeries = curves.some(curve => curve.length) ? [{
+      type: 'custom' as const, name: 'Densidad', coordinateSystem: 'cartesian2d' as const, encode: { x: [0, 2], y: 1 },
+      renderItem: (params: { dataIndex: number }, api: { coord: (point: number[]) => number[] }) => {
+        const i = params.dataIndex, curve = curves[i];
+        const center = api.coord([curve[0][0], i])[1];
+        const points = curve.map(([x, d]) => [api.coord([x, i])[0], center - d * 18]);
+        points.push(...[...curve].reverse().map(([x, d]) => [api.coord([x, i])[0], center + d * 18]));
+        return { type: 'polygon' as const, shape: { points }, style: { fill: colors[i], opacity: 0.3 } };
+      },
+      data: curves.flatMap((curve, i) => curve.length ? [{ value: [curve[0][0], i, curve[curve.length - 1][0]], itemStyle: { color: colors[i] } }] : []),
+    }] : [];
+    // dataIndex refers to the compacted density list, so retain original lane indices.
+    const lanes = curves.flatMap((curve, i) => curve.length ? [i] : []);
+    if (densitySeries.length) {
+      const render = densitySeries[0].renderItem;
+      densitySeries[0].renderItem = (params, api) => render({ dataIndex: lanes[params.dataIndex] }, api);
+    }
+    return { ...option, xAxis: value, yAxis: { ...category, inverse: true, data: categories }, series: [...densitySeries, {
+      type: 'scatter', name: 'Observaciones', symbolSize: 7,
+      data: samples.flatMap((values, i) => dense[i] ? [] : values.map(v => ({ value: [v, i], itemStyle: { color: colors[i] } }))),
+    }, { type: 'custom', name: 'Media', coordinateSystem: 'cartesian2d', encode: { x: 0, y: 1 }, z: 10,
+      renderItem: (_params: unknown, api: { value: (index: number) => number; coord: (point: number[]) => number[] }) => {
+        const lane = api.value(1), [x, y] = api.coord([api.value(0), lane]);
+        return { type: 'line', shape: { x1: x, y1: y - 18, x2: x, y2: y + 18 }, style: { stroke: colors[lane], lineWidth: 2 } };
+      },
+      data: samples.flatMap((values, i) => { const d = describe(values); return d.mean === null ? [] : [{ value: [d.mean, i], itemStyle: { color: colors[i] } }]; }),
     }] };
   }
   if (kind === 'box') {
@@ -49,8 +86,6 @@ export function chartOption(kind: Kind, a: readonly number[], b: readonly number
         const d = describe(values);
         return { name: names[i], value: d.count ? [d.min, d.q1, d.median, d.q3, d.max] : ['-', '-', '-', '-', '-'], itemStyle: { color: palette.surface, borderColor: colors[i], borderWidth: 2 } };
       }),
-    }, { type: 'scatter', name: 'Media', symbol: 'diamond', symbolSize: 11,
-      data: samples.flatMap((values, i) => { const d = describe(values); return d.mean === null ? [] : [{ value: [d.mean, i], itemStyle: { color: colors[i], borderColor: palette.surface, borderWidth: 1 } }]; }),
     }] };
   }
   if (kind === 'line') {
@@ -81,7 +116,7 @@ export function chartOption(kind: Kind, a: readonly number[], b: readonly number
   const intervals = hasSamples ? ` Intervalos compartidos (incluyen el extremo inferior; solo el último incluye el superior): ${labels.map((label, i) => `${label}: ${categories.map((name, j) => `${name} ${counts[j][i]}`).join(', ')}`).join('; ')}.` : '';
   return { ...option, aria: { enabled: true, label: { description: `${option.aria.label.description}${intervals}` } }, tooltip: { ...option.tooltip, trigger: 'axis' },
     xAxis: { ...category, data: labels, axisLabel: { color: palette.muted, fontSize: 10, rotate: 30 } }, yAxis: { ...value, minInterval: 1 },
-    series: samples.map((_, i) => ({ name: names[i], type: 'bar', data: counts[i], itemStyle: { color: colors[i], borderRadius: [2, 2, 0, 0] }, barMaxWidth: 22 })),
+    series: samples.map((_, i) => ({ name: names[i], type: 'bar', data: counts[i], label: { show: names.length > 1, position: 'top', formatter: i ? 'B' : 'A', color: palette.text, fontSize: 10 }, itemStyle: { color: colors[i], borderRadius: [2, 2, 0, 0] }, barMaxWidth: 22 })),
   };
 }
 
