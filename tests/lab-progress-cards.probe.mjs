@@ -31,6 +31,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     check(pending.counts.join(',') === '1,0,1,30,0,0' && pending.value === 1 && pending.max === 30 && pending.percent === '3,33 %' && pending.details[0] === '0' && pending.details[2] === '30' && pending.details[3] === '—' && pending.fits, `Pending: ${JSON.stringify(pending)}`);
     await p.locator('select[name="workers"]').selectOption('1');
     await p.locator('#resume').click();
+    await p.locator('#resume-dialog').getByRole('button', { name: 'Continuar' }).click();
     await p.locator('#status').filter({ hasText: 'Simulación en curso' }).waitFor();
     const active = await snapshot();
     check(active.details[3] === '1' && active.value >= 1 && active.value < 30 && active.fits, `Active: ${JSON.stringify(active)}`);

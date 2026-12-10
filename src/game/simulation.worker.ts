@@ -2,25 +2,32 @@ import { planBatch } from './simulation.ts';
 import type { MatchJob, MatchRecord } from './simulation.ts';
 import type { MatchWorkerCommand, MatchWorkerReply } from './lab-match.worker.ts';
 import type { MatchSnapshot } from './statistics.ts';
-import { exclusiveLab, labRevision, readLab, supportsLabRevision, withLabDatabase, writeLab } from './lab-storage.ts';
+import { canResumeLab, exclusiveLab, labRevision, readLab, supportsLabRevision, withLabDatabase, writeLab } from './lab-storage.ts';
 import type { LabBatch, LabCommand, LabMessage, SavedLab } from './lab-storage.ts';
 
 let cancelled = false;
+let paused = false;
+let durable = false;
 let running = false;
 let currentWorker: Worker | undefined;
+let abortMatches: (() => void) | undefined;
 const send = (message: LabMessage) => self.postMessage(message);
 
-function runMatch(worker: Worker, job: MatchJob, revision: number, onProgress: (snapshot: MatchSnapshot) => void) {
+function runMatch(worker: Worker, job: MatchJob, revision: number, signal: AbortSignal, onProgress: (snapshot: MatchSnapshot) => void) {
   return new Promise<MatchRecord | Error>(resolve => {
+    const finish = (result: MatchRecord | Error) => { signal.removeEventListener('abort', abort); resolve(result); };
+    const abort = () => finish(new Error('Pausada'));
+    signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = ({ data }: MessageEvent<MatchWorkerReply>) => {
-      if (data.type === 'result') resolve(data.record);
-      else if (data.type === 'error') resolve(new Error(data.error));
+      if (signal.aborted) return;
+      if (data.type === 'result') finish(data.record);
+      else if (data.type === 'error') finish(new Error(data.error));
       else onProgress(data.snapshot);
     };
-    worker.onerror = event => { event.preventDefault(); resolve(new Error(event.message || 'No se pudo ejecutar una partida.')); };
-    worker.onmessageerror = () => resolve(new Error('No se pudo leer el resultado de una partida.'));
+    worker.onerror = event => { event.preventDefault(); finish(new Error(event.message || 'No se pudo ejecutar una partida.')); };
+    worker.onmessageerror = () => finish(new Error('No se pudo leer el resultado de una partida.'));
     try { worker.postMessage({ type: 'match', job, revision } satisfies MatchWorkerCommand); }
-    catch (error) { resolve(error instanceof Error ? error : new Error('No se pudo iniciar una partida.')); }
+    catch (error) { finish(error instanceof Error ? error : new Error('No se pudo iniciar una partida.')); }
   });
 }
 
@@ -33,6 +40,7 @@ async function run(command: LabCommand) {
     const execute = async (db?: IDBDatabase, stored?: SavedLab) => {
       if (stored?.batch.id !== command.expected) throw new Error('La tanda guardada cambió en otra pestaña.');
       if (stored && !supportsLabRevision(stored.batch.revision)) throw new Error('El motor cambió. Limpia los resultados guardados para iniciar otra tanda.');
+      if (command.type === 'start' && stored) throw new Error('Ya hay una tanda guardada. Limpia los resultados para iniciar otra.');
       const config = command.type === 'start' ? command.config : stored!.batch.config;
       const revision = command.type === 'resume' ? stored!.batch.revision : labRevision;
       const jobs = planBatch(config, true);
@@ -42,9 +50,7 @@ async function run(command: LabCommand) {
         if (db) await writeLab(db, { replace: true, batch: saved.batch });
       } else {
         saved = stored!;
-        const { batch, records } = saved;
-        if (batch.state !== 'pending' || batch.total !== jobs.length || records.length >= jobs.length ||
-          records.some((record, index) => record.index !== index || record.seed !== jobs[index].seed || record.bots.some((bot, seat) => bot !== jobs[index].bots[seat]) || record.status === 'cancelled')) {
+        if (!canResumeLab(saved, jobs)) {
           throw new Error('Esta tanda guardada no se puede continuar.');
         }
       }
@@ -56,34 +62,41 @@ async function run(command: LabCommand) {
       const count = Math.min(requested, jobs.length - next);
       const workers: Worker[] = [];
       const pending: Promise<MatchRecord | Error>[] = [];
-      const start = (worker: Worker, index: number) => runMatch(worker, jobs[index], revision, snapshot => { if (index === next) send({ type: 'progress', snapshot }); });
+      const controller = new AbortController();
+      const start = (worker: Worker, index: number) => runMatch(worker, jobs[index], revision, controller.signal, snapshot => { if (index === next) send({ type: 'progress', snapshot }); });
       try {
+        durable = !!db;
+        abortMatches = () => { for (const worker of workers) worker.terminate(); controller.abort(); };
         send({ type: 'ready', saved, workers: count, memoryOnly: !db });
-        for (let slot = 0; slot < count && !cancelled; slot++) {
+        for (let slot = 0; slot < count && !cancelled && !paused; slot++) {
           const worker = new Worker(new URL('./lab-match.worker.ts', import.meta.url), { type: 'module' });
           workers.push(worker);
           pending.push(start(worker, next + slot));
         }
         // Bound uncommitted results to one per worker.
-        for (let slot = 0; next < jobs.length && !cancelled; next++, slot = (slot + 1) % count) {
+        for (let slot = 0; next < jobs.length && !cancelled && !paused; next++, slot = (slot + 1) % count) {
           const worker = workers[slot];
           currentWorker = worker;
           send({ type: 'started', job: jobs[next] });
           const record = await pending[slot];
           currentWorker = undefined;
-          if (record instanceof Error && cancelled) break;
+          if (paused || (record instanceof Error && cancelled)) break;
           if (record instanceof Error) throw record;
           const state = record.status === 'cancelled' ? 'cancelled' : next === jobs.length - 1 ? 'finished' : 'pending';
           const batch = checkpoint(state);
           if (db) await writeLab(db, { record, batch });
+          saved.batch = batch;
           send({ type: 'result', record });
           if (state !== 'pending') return batch;
-          if (!cancelled && next + count < jobs.length) pending[slot] = start(worker, next + count);
+          if (!cancelled && !paused && next + count < jobs.length) pending[slot] = start(worker, next + count);
         }
       } finally {
         currentWorker = undefined;
+        abortMatches = undefined;
+        durable = false;
         for (const worker of workers) worker.terminate();
       }
+      if (paused) return saved.batch;
       const batch = checkpoint('cancelled');
       if (db) await writeLab(db, { batch });
       return batch;
@@ -114,8 +127,13 @@ async function run(command: LabCommand) {
   }
 }
 
-self.onmessage = (event: MessageEvent<LabCommand | { type: 'cancel' }>) => {
+self.onmessage = (event: MessageEvent<LabCommand | { type: 'cancel' } | { type: 'pause' }>) => {
+  if (event.data.type === 'pause') {
+    if (durable && !cancelled && !paused) { paused = true; abortMatches?.(); }
+    return;
+  }
   if (event.data.type === 'cancel') {
+    if (paused) return;
     cancelled = true;
     currentWorker?.postMessage({ type: 'cancel' } satisfies MatchWorkerCommand);
     return;

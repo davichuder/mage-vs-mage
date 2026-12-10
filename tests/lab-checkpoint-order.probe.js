@@ -78,6 +78,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     await p.locator('#resume:visible').waitFor();
     await p.locator('[name=workers]').selectOption('1');
     await p.locator('#resume').click();
+    await p.locator('#resume-dialog').getByRole('button', { name: 'Continuar' }).click();
     await p.locator('#status').filter({ hasText: 'No se pudo guardar el avance' }).waitFor({ timeout: 120000 });
     await p.locator('#resume:visible:enabled').waitFor();
     const saved = await read();
@@ -93,6 +94,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     check(saved.batch.state === 'pending' && saved.records.length === 29 && saved.records.every((r, i) => r.index === i) && JSON.stringify(saved.records[28]) === JSON.stringify(first[result28].record), 'Abort changed the pending checkpoint');
     check(await p.locator('#count-processed').textContent() === '29', 'UI did not restore the committed prefix');
     await p.locator('#resume').click();
+    await p.locator('#resume-dialog').getByRole('button', { name: 'Continuar' }).click();
     await p.locator('#status').filter({ hasText: 'Tanda finalizada' }).waitFor({ timeout: 120000 });
     const final = await read();
     const all = await p.evaluate(() => window.probeEvents);

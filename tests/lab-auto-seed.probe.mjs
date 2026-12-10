@@ -80,6 +80,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     check(await calls(p) === 0, 'Loading pending batch generated a seed');
     await p.locator('select[name="workers"]').selectOption('1');
     await p.locator('#resume').click();
+    await p.locator('#resume-dialog').getByRole('button', { name: 'Continuar' }).click();
     await p.locator('#status').filter({ hasText: 'Simulación en curso' }).waitFor({ timeout: 120000 });
     check(await seed(p) === '0' && await p.locator('#progress').evaluate(el => el.value) >= 1, 'Resume changed seed or lost progress');
     check(await calls(p) === 0, 'Resume regenerated the seed');

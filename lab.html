@@ -6,12 +6,13 @@
 <main class="lab">
   <h1>Laboratorio de duelos</h1><p>Enfrenta a los bots sin animaciones y compara los resultados de cada encuentro.</p>
   <form id="setup" class="setup">
-    <label>Enfrentamientos<select class="select" name="mode"><option value="all">Todos los enfrentamientos</option><option value="pair">Elegir dos bots</option></select></label>
+    <label>Enfrentamientos<select class="select" name="mode" disabled><option value="all">Todos los enfrentamientos</option><option value="pair">Elegir dos bots</option></select></label>
     <label>Bot A<select class="select" name="botA" disabled></select></label><label>Bot B<select class="select" name="botB" disabled></select></label>
-    <label>Intentos por configuración inicial<select class="select" name="size"></select></label>
-    <label>Semilla<input class="input" name="seed" type="number" min="0" max="4294967295" step="1" placeholder="Automática si se deja vacía"></label>
-    <label>Procesos simultáneos<select class="select" name="workers"><option value="">Automático</option></select></label>
-    <div class="actions"><button class="btn btn-primary" type="submit">Iniciar simulación</button><button class="btn" type="button" id="cancel" disabled>Cancelar</button><button class="btn" type="button" id="resume" hidden>Continuar</button><button class="btn" type="button" id="clear-results" disabled>Limpiar resultados</button></div>
+    <label>Intentos por configuración inicial<select class="select" name="size" disabled></select></label>
+    <label>Semilla<input class="input" name="seed" disabled type="number" min="0" max="4294967295" step="1" placeholder="Automática si se deja vacía"></label>
+    <label>Procesos simultáneos<select class="select" name="workers" disabled><option value="">Automático</option></select></label>
+    <div class="actions"><button class="btn btn-primary" type="submit" disabled>Iniciar simulación</button><button class="btn btn-error" type="button" id="cancel" hidden disabled>Cancelar</button><button class="btn btn-warning" type="button" id="pause" hidden disabled>Pausar</button><button class="btn btn-success" type="button" id="resume" hidden>Continuar</button><button class="btn btn-secondary" type="button" id="clear-results" disabled>Limpiar resultados</button></div>
+    <p id="batch-state">Estado: Cargando…</p>
   </form>
   <p id="worker-plan"></p>
   <section aria-labelledby="progress-title"><h2 id="progress-title">Progreso</h2>
@@ -33,6 +34,11 @@
   <section><h2>Partidas incompletas</h2><p>Las partidas fallidas, limitadas y canceladas no son victorias ni derrotas. Una partida fallida consume un intento; no se repite.</p><div id="failures"><p>No hay partidas incompletas.</p></div></section>
   <details><summary>Cómo interpretar los resultados</summary><p>Las distribuciones usan solo partidas completadas. La desviación estándar es poblacional; los cuartiles se interpolan linealmente en (n − 1) × p y el IQR es Q3 − Q1. Una muestra vacía no tiene estimación y cada tabla muestra su denominador.</p><p>La posición no determina quién comienza: la iniciativa se decide con dados. La última tanda se guarda en este navegador.</p></details>
 </main>
+<dialog id="resume-dialog" class="modal" aria-labelledby="resume-title" aria-describedby="resume-description"><div class="modal-box decision-sheet">
+  <h2 id="resume-title">¿Continuar la tanda guardada?</h2>
+  <p id="resume-description">Se retomará desde el último resultado guardado y se conservarán los resultados anteriores.</p>
+  <form method="dialog" class="modal-action flex-wrap"><button class="btn" value="cancel" autofocus>Cancelar</button><button class="btn btn-primary" value="resume">Continuar</button></form>
+</div></dialog>
 <dialog id="clear-dialog" class="modal" aria-labelledby="clear-title" aria-describedby="clear-warning"><div class="modal-box decision-sheet">
   <h2 id="clear-title">¿Borrar la última tanda guardada?</h2>
   <p id="clear-warning">Esta acción no se puede deshacer.</p>

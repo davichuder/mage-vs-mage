@@ -1,5 +1,5 @@
 import type { BatchMessage } from './batch-session.ts';
-import type { BatchConfig, MatchRecord } from './simulation.ts';
+import type { BatchConfig, MatchJob, MatchRecord } from './simulation.ts';
 
 const dbName = 'mage-vs-mage-lab';
 const store = 'latest';
@@ -18,6 +18,10 @@ export interface LabBatch {
   timing?: LabTiming;
 }
 export interface SavedLab { batch: LabBatch; records: MatchRecord[] }
+export function canResumeLab({ batch, records }: SavedLab, jobs: MatchJob[]): boolean {
+  return batch.state === 'pending' && batch.total === jobs.length && records.length < jobs.length &&
+    !records.some((record, index) => record.index !== index || record.seed !== jobs[index].seed || record.bots.some((bot, seat) => bot !== jobs[index].bots[seat]) || record.status === 'cancelled');
+}
 export type LabCommand = ({ type: 'start'; config: BatchConfig; expected?: string } | { type: 'resume'; expected: string }) & { workers?: number };
 export type LabMessage = Exclude<BatchMessage, { type: 'done' }> | { type: 'ready'; saved: SavedLab; workers: number; memoryOnly: boolean } | { type: 'done'; state: LabBatch['state']; timing: LabTiming };
 

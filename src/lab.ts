@@ -1,6 +1,6 @@
 import { BOT_DIFFICULTIES } from './game/bots.ts';
 import type { BotDifficulty } from './game/bots.ts';
-import { batchAttempts, LAB_PRESETS, summarizeBot } from './game/simulation.ts';
+import { batchAttempts, LAB_PRESETS, planBatch, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
 import { starterResults, observations, orientPair, pooledObservations, pooledGames, progressPercent, renderTopCards } from './game/lab-data.ts';
@@ -8,12 +8,12 @@ import { createCharts, hasDensity } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, receive, requestCancel } from './game/batch-session.ts';
 import type { Session } from './game/batch-session.ts';
-import { exclusiveLab, readLab, supportsLabRevision, withLabDatabase, writeLab } from './game/lab-storage.ts';
+import { canResumeLab, exclusiveLab, readLab, supportsLabRevision, withLabDatabase, writeLab } from './game/lab-storage.ts';
 import type { LabBatch, LabCommand, LabMessage, SavedLab } from './game/lab-storage.ts';
 
 const el = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const form = el<HTMLFormElement>('#setup');
-const cancel = el<HTMLButtonElement>('#cancel');
+const cancel = el<HTMLButtonElement>('#cancel'), pause = el<HTMLButtonElement>('#pause');
 const start = el<HTMLButtonElement>('#setup button[type="submit"]'), resume = el<HTMLButtonElement>('#resume'), clear = el<HTMLButtonElement>('#clear-results');
 const workers = form.elements.namedItem('workers') as HTMLSelectElement;
 const availableThreads = Math.max(1, navigator.hardwareConcurrency || 1);
@@ -33,9 +33,8 @@ const botA = form.elements.namedItem('botA') as HTMLSelectElement, botB = form.e
 const size = form.elements.namedItem('size') as HTMLSelectElement;
 for (const preset of LAB_PRESETS) size.add(new Option('', String(preset.gamesPerPair)));
 const mode = form.elements.namedItem('mode') as HTMLSelectElement;
-const syncBotSelectors = () => { botA.disabled = botB.disabled = mode.value !== 'pair'; };
+const seedInput = form.elements.namedItem('seed') as HTMLInputElement;
 mode.addEventListener('change', syncBotSelectors);
-syncBotSelectors();
 for (const bot of BOT_DIFFICULTIES) for (const select of [botA, botB]) select.add(new Option(bot.label, bot.id));
 botB.value = 'medium';
 function updateSizeOptions() {
@@ -48,12 +47,14 @@ function updateSizeOptions() {
 for (const select of [mode, botA, botB]) select.addEventListener('change', updateSizeOptions);
 updateSizeOptions();
 let session: Session = { generation: 0, total: 0, running: false, records: [] };
-let batch: LabBatch | undefined, loading = true, memoryOnly = false;
+let batch: LabBatch | undefined, loading = true, memoryOnly = false, pausing = false, paused = false;
 let batchWorkers: number | undefined;
-let storedBatchId: string | undefined;
+let storedBatchId: string | undefined, resumable = false;
 const pairs = BOT_DIFFICULTIES.flatMap((a, i) => BOT_DIFFICULTIES.slice(i).map(b => [a.id, b.id] as [BotDifficulty, BotDifficulty]));
 const pairIndex = (a: BotDifficulty, b: BotDifficulty) => pairs.findIndex(pair => (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a));
 let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+const setupEditable = () => !loading && !worker && !session.running && !storedBatchId && !batch;
+function syncBotSelectors() { botA.disabled = botB.disabled = !setupEditable() || mode.value !== 'pair'; }
 let timingTimer: ReturnType<typeof setInterval> | undefined, segmentStarted: number | undefined;
 let segmentFirstIndex = 0, timedGames = 0, timedTurns = 0;
 const elapsedLabel = el('#elapsed-label'), elapsedValue = el('#elapsed'), etaValue = el('#eta');
@@ -226,14 +227,29 @@ function render() {
   el('#batch-size').textContent = batch ? String(batch.config.gamesPerPair) : '—';
   el('#batch-workers').textContent = !session.running || batchWorkers === undefined ? '—' : String(batchWorkers);
   const incompatible = !!batch && !supportsLabRevision(batch.revision);
-  status.textContent = incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.problem ? `Simulación detenida${memoryOnly ? ' (sin guardar)' : ''}: ${session.problem}` : session.cancelling ? `Cancelando simulación; conservando resultados procesados${memoryOnly ? ' sin guardar' : ''}.` : session.running ? memoryOnly ? 'Simulación en curso (sin guardar). Se perderá al recargar.' : 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : memoryOnly ? 'Resultados sin guardar. Se perderán al recargar y no se pueden reanudar.' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Configura una simulación para comenzar.';
+  status.textContent = session.problem ? `Simulación detenida${memoryOnly ? ' (sin guardar)' : ''}: ${session.problem}` : incompatible ? `El motor cambió (versión guardada ${batch!.revision}). Puedes consultar los resultados; límpialos para iniciar otra tanda.` : session.cancelling ? `Cancelando simulación; conservando resultados procesados${memoryOnly ? ' sin guardar' : ''}.` : pausing ? 'Pausando simulación; conservando resultados guardados.' : session.running ? memoryOnly ? 'Simulación en curso (sin guardar). Se perderá al recargar.' : 'Simulación en curso. El avance se guarda automáticamente.' : loading || worker ? 'Cargando la tanda guardada…' : memoryOnly ? 'Resultados sin guardar. Se perderán al recargar y no se pueden reanudar.' : batch?.state === 'finished' ? 'Tanda finalizada. Resultados guardados en este navegador.' : batch?.state === 'cancelled' ? 'Tanda cancelada. Resultados parciales guardados en este navegador.' : batch?.state === 'pending' ? resumable ? paused ? 'Tanda pausada. Puedes continuar desde el último resultado guardado.' : 'Tanda sin finalizar. Puedes continuar desde el último resultado guardado.' : 'Esta tanda guardada no se puede continuar. Puedes limpiar los resultados.' : 'Configura una simulación para comenzar.';
+  const stateLabel = loading ? 'Cargando' : session.problem ? 'Error' : session.cancelling ? 'Cancelando' : pausing ? 'Pausando' : session.running ? 'En curso' : worker ? 'Cargando' : incompatible ? 'No disponible' : batch?.state === 'cancelled' ? 'Cancelada' : batch?.state === 'finished' ? 'Finalizada' : batch ? resumable ? 'Pausada' : 'No disponible' : 'Sin tanda';
+  el('#batch-state').textContent = `Estado: ${stateLabel}${memoryOnly && (batch || session.running || session.problem) ? ' (sin guardar)' : ''}`;
   current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed}${session.snapshot ? ` · turno ${session.snapshot.turns}, acciones ${session.snapshot.actions}` : ''}` : '';
-  cancel.disabled = !session.running || !!session.cancelling;
-  start.disabled = loading || !!worker || incompatible;
-  workers.disabled = loading || !!worker || incompatible;
-  clear.disabled = loading || !!worker || !batch || memoryOnly;
-  resume.hidden = session.running || batch?.state !== 'pending' || incompatible || memoryOnly;
+  const focused = document.activeElement;
+  const canCancelPaused = !session.running && !!batch && !memoryOnly && resumable;
+  const showCancel = session.running || canCancelPaused;
+  start.hidden = showCancel;
+  cancel.hidden = !showCancel;
+  cancel.disabled = loading || (!!worker && !session.running) || !!session.cancelling || pausing;
+  pause.hidden = !session.running || memoryOnly;
+  pause.disabled = !session.running || memoryOnly || !!session.cancelling || pausing;
+  start.disabled = loading || !!worker || incompatible || !!storedBatchId || !!batch;
+  mode.disabled = size.disabled = seedInput.disabled = !setupEditable();
+  syncBotSelectors();
+  workers.disabled = !setupEditable() && !(canCancelPaused && !loading && !worker && !incompatible);
+  clear.disabled = loading || !!worker || session.running || !batch || resumable;
+  resume.hidden = !canCancelPaused;
   resume.disabled = loading || !!worker || incompatible;
+  if (focused === start && start.hidden && !cancel.disabled) cancel.focus();
+  else if (focused === cancel && cancel.hidden) { if (!start.disabled) start.focus(); else if (!clear.disabled) clear.focus(); }
+  else if (focused === pause && pause.hidden && !resume.hidden && !resume.disabled) resume.focus();
+  else if (focused === resume && resume.hidden && !pause.hidden && !pause.disabled) pause.focus();
   failures.innerHTML = records.filter(r => r.status !== 'completed').map(r => `<li>Partida ${r.index + 1}: ${escape(label(r.bots[0]))} (sur) vs ${escape(label(r.bots[1]))} (norte), semilla ${r.seed} · ${r.status === 'failed' ? 'Fallida' : r.status === 'limited' ? 'Limitada' : 'Cancelada'}${r.error ? `: ${escape(r.error)}` : ''}${r.snapshot ? ` · turno ${r.snapshot.turns}, acciones ${r.snapshot.actions}, vida ${r.snapshot.players.map(p => p.health).join(' / ')}, cordura ${r.snapshot.players.map(p => p.sanity).join(' / ')}` : ' · sin estado disponible'}</li>`).join('');
   failures.innerHTML = failures.innerHTML ? `<ul>${failures.innerHTML}</ul>` : '<p>No hay partidas incompletas.</p>';
   renderTiming();
@@ -267,17 +283,25 @@ function renderTiming() {
 function countTimed(record: MatchRecord) {
   if (batch?.timing && record.index >= batch.timing.firstIndex && record.status === 'completed' && record.snapshot) { timedGames++; timedTurns += record.snapshot.turns; }
 }
+function isResumable(saved: SavedLab): boolean {
+  if (!supportsLabRevision(saved.batch.revision) || saved.batch.state !== 'pending') return false;
+  try { return canResumeLab(saved, planBatch(saved.batch.config, true)); } catch { return false; }
+}
 function restore(saved?: SavedLab, running = false, volatile = false) {
   memoryOnly = volatile;
+  pausing = paused = false;
   if (!volatile) storedBatchId = saved?.batch.id;
   batch = saved?.batch;
+  resumable = false;
+  if (saved && !volatile) resumable = isResumable(saved);
+  paused = !running && resumable;
   batchWorkers = undefined;
   session = { ...beginSession(session.generation + 1, batch?.total ?? 0), running, records: saved?.records ?? [] };
   timedGames = timedTurns = 0;
   for (const record of session.records) countTimed(record);
   syncScope();
   if (batch) {
-    (form.elements.namedItem('seed') as HTMLInputElement).value = String(batch.config.seed);
+    seedInput.value = String(batch.config.seed);
     const size = form.elements.namedItem('size') as HTMLSelectElement;
     if ([...size.options].some(option => Number(option.value) === batch!.config.gamesPerPair)) size.value = String(batch.config.gamesPerPair);
     if (batch.config.bots && batch.config.bots.every(bot => BOT_DIFFICULTIES.some(item => item.id === bot))) {
@@ -288,7 +312,7 @@ function restore(saved?: SavedLab, running = false, volatile = false) {
   }
 }
 async function restoreFromDisk(problem?: string) {
-  loading = true;
+  loading = true; render();
   try { restore(await withLabDatabase(readLab)); session.problem = problem; }
   catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo consultar el avance guardado.'; }
   finally { loading = false; render(); }
@@ -300,7 +324,7 @@ function closeWorker() {
   worker?.terminate(); worker = undefined;
 }
 function stop(reason: string) {
-  closeWorker(); session = { ...session, running: false, cancelling: false, current: undefined, snapshot: undefined };
+  closeWorker(); pausing = false; session = { ...session, running: false, cancelling: false, current: undefined, snapshot: undefined };
   if (memoryOnly) { session.problem = reason; render(); } else void restoreFromDisk(reason);
 }
 function armTimeout(instance: Worker) {
@@ -321,7 +345,7 @@ function run(command: LabCommand) {
       }
       if (data.type === 'result') countTimed(data.record);
       session = receive(session, session.generation, data);
-      if (data.type === 'done') { batch = { ...batch!, state: data.state, timing: data.timing }; closeWorker(); scheduleRender(true); }
+      if (data.type === 'done') { paused = pausing && data.state === 'pending'; pausing = false; batch = { ...batch!, state: data.state, timing: data.timing }; resumable = !memoryOnly && isResumable({ batch, records: session.records }); closeWorker(); scheduleRender(true); }
       else { armTimeout(instance); if (data.type === 'progress') current.textContent = session.current ? `Partida ${session.current.index + 1}: ${label(session.current.bots[0])} (sur) vs ${label(session.current.bots[1])} (norte), semilla ${session.current.seed} · turno ${data.snapshot.turns}, acciones ${data.snapshot.actions}` : ''; else scheduleRender(false); }
     };
     instance.onerror = event => { if (worker === instance) stop(`Error del proceso: ${event.message}`); };
@@ -331,23 +355,36 @@ function run(command: LabCommand) {
 }
 form.addEventListener('submit', event => {
   event.preventDefault();
-  if (loading || worker || (batch && !supportsLabRevision(batch.revision))) return;
+  if (loading || worker || storedBatchId || batch) return;
   const data = new FormData(form);
   const seed = data.get('seed');
   const config: BatchConfig = { gamesPerPair: Number(data.get('size')) as BatchConfig['gamesPerPair'], seed: Number(seed), ...(data.get('mode') === 'pair' ? { bots: [botA.value as BotDifficulty, botB.value as BotDifficulty] } : {}) };
   try { batchAttempts(config); } catch (error) { session.problem = error instanceof Error ? error.message : 'No se pudo iniciar la simulación.'; render(); return; }
-  if (storedBatchId && !confirm('¿Iniciar otra tanda? Si el navegador permite guardar, se reemplazará la última tanda guardada.')) return;
   if (seed === '') config.seed = crypto.getRandomValues(new Uint32Array(1))[0];
-  run({ type: 'start', config, expected: storedBatchId });
+  run({ type: 'start', config });
 });
-resume.addEventListener('click', () => { if (batch) run({ type: 'resume', expected: batch.id }); });
+const resumeDialog = el<HTMLDialogElement>('#resume-dialog');
+resume.addEventListener('click', () => {
+  if (loading || worker || !batch || memoryOnly || !resumable || !supportsLabRevision(batch.revision) || resumeDialog.open) return;
+  const expected = batch.id;
+  resumeDialog.returnValue = '';
+  resumeDialog.addEventListener('close', () => {
+    if (resumeDialog.returnValue === 'resume' && !loading && !worker && batch?.id === expected && !memoryOnly && resumable) run({ type: 'resume', expected });
+  }, { once: true });
+  resumeDialog.showModal();
+});
 const clearDialog = el<HTMLDialogElement>('#clear-dialog');
 clear.addEventListener('click', () => {
-  if (loading || worker || !batch || memoryOnly || clearDialog.open) return;
-  const expected = batch.id;
+  if (loading || worker || session.running || !batch || resumable || clearDialog.open) return;
+  const expected = JSON.stringify({ batch, records: session.records }), volatile = memoryOnly;
+  el('#clear-title').textContent = volatile ? '¿Borrar los resultados sin guardar?' : '¿Borrar la última tanda guardada?';
   clearDialog.returnValue = '';
   clearDialog.addEventListener('close', () => {
-    if (clearDialog.returnValue === 'clear' && !loading && !worker && batch?.id === expected && !memoryOnly) void clearBatch(expected);
+    if (clearDialog.returnValue !== 'clear' || loading || worker || session.running || memoryOnly !== volatile) return;
+    if (volatile) {
+      if (!batch || JSON.stringify({ batch, records: session.records }) !== expected) return;
+      restore(undefined, false, true); memoryOnly = false; seedInput.value = ''; render();
+    } else void clearBatch(expected);
   }, { once: true });
   clearDialog.showModal();
 });
@@ -355,16 +392,40 @@ async function clearBatch(expected: string) {
   loading = true; render();
   try {
     await exclusiveLab(() => withLabDatabase(async db => {
-      if ((await readLab(db))?.batch.id !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
+      const saved = await readLab(db);
+      if (!saved || JSON.stringify(saved) !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
+      if (isResumable(saved)) throw new Error('La tanda guardada se puede continuar; cancélala antes de limpiar.');
       await writeLab(db, { replace: true });
     }));
-    restore(); loading = false; render();
+    restore(); seedInput.value = ''; loading = false; render();
   } catch (error) { await restoreFromDisk(error instanceof Error ? error.message : 'No se pudieron borrar los resultados.'); }
 }
 cancel.addEventListener('click', () => {
-  if (!worker || session.cancelling) return;
-  session = requestCancel(session);
-  worker.postMessage({ type: 'cancel' });
+  if (loading || session.cancelling || pausing) return;
+  if (worker && session.running) {
+    session = requestCancel(session);
+    worker.postMessage({ type: 'cancel' });
+    render();
+  } else if (!worker && batch && !memoryOnly && resumable) {
+    void cancelPaused(batch.id);
+  }
+});
+async function cancelPaused(expected: string) {
+  loading = true; render();
+  try {
+    await exclusiveLab(() => withLabDatabase(async db => {
+      const saved = await readLab(db);
+      if (!saved || saved.batch.id !== expected) throw new Error('La tanda guardada cambió en otra pestaña.');
+      if (!isResumable(saved)) throw new Error('La tanda guardada no se puede cancelar.');
+      await writeLab(db, { batch: { ...saved.batch, state: 'cancelled' } });
+    }));
+    await restoreFromDisk();
+  } catch (error) { await restoreFromDisk(error instanceof Error ? error.message : 'No se pudo cancelar la tanda.'); }
+}
+pause.addEventListener('click', () => {
+  if (!worker || !session.running || memoryOnly || session.cancelling || pausing) return;
+  pausing = true;
+  worker.postMessage({ type: 'pause' });
   render();
 });
 for (const select of [starts, pairSelect]) select.addEventListener('change', render);
