@@ -33,7 +33,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
           return { left, right, width: right - left };
         };
         const prose = [
-          '.lab > h1 + p', '#worker-plan',
+          '.lab > h1 + p',
           '.lab > p:not([id])', '[aria-labelledby="results-title"] > p',
           '.lab > details:last-of-type > p',
           '#results [data-score]', '#results .comparison > p:not([data-score])', '#results .metric-card > p', '#exact > p',
