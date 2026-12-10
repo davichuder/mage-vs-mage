@@ -74,7 +74,7 @@ for (const type of ['start', 'resume'] as const) test(`revision 6 ${type} preser
 });
 
 for (const [name, revision, expected, error] of [
-  ['compatible', labRevision, 'old', undefined],
+  ['compatible', labRevision, 'old', 'Ya hay una tanda guardada'],
   ['incompatible', 4, 'old', 'El motor cambió'],
   ['stale', labRevision, 'replaced', 'La tanda guardada cambió'],
 ] as const) test(`without locks a ${name} checkpoint is never overwritten`, async () => {
@@ -104,17 +104,9 @@ for (const [name, revision, expected, error] of [
   await import(`./simulation.worker.ts?no-locks=${name}`);
   scope.onmessage({ data: { type: 'start', config: { gamesPerPair: 30, seed: 42, bots: ['easy', 'easy'] }, workers: 1, expected } });
   await done;
-  if (error) {
-    assert.equal(messages.length, 1);
-    assert.equal(messages[0].type, 'error');
-    assert.ok(messages[0].error.startsWith(error));
-  } else {
-    assert.equal(messages[0].type, 'ready');
-    assert.equal(messages[0].memoryOnly, true);
-    assert.equal(messages[0].saved.records.length, 0);
-    assert.equal(messages.filter(message => message.type === 'result').length, 30);
-    assert.equal(messages.at(-1).type, 'done');
-  }
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'error');
+  assert.ok(messages[0].error.startsWith(error));
   assert.equal(writes, 0);
   assert.deepEqual(saved, { id: 'old', revision });
 });

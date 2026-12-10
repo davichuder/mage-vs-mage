@@ -67,6 +67,10 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     await p.locator('#status').filter({ hasText: 'La tanda guardada cambió en otra pestaña.' }).waitFor();
     check((await read()).batch.id === 'replacement', 'Stale confirmation removed the replacement batch');
     check(await p.locator('#count-processed').textContent() === '1', 'Stale confirmation lost the visible result');
+    await p.locator('#cancel:visible:enabled').click();
+    await p.locator('#clear-results:enabled').waitFor();
+    check((await read()).batch.state === 'cancelled', 'Parked replacement was not cancelled before clearing');
+    check(await p.locator('#count-processed').textContent() === '1', 'Cancellation lost the visible result');
     await open();
     await modal.getByRole('button', { name: 'Limpiar resultados' }).click();
     await p.locator('#count-processed').filter({ hasText: /^0$/ }).waitFor();

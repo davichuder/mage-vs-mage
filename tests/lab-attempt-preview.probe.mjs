@@ -20,6 +20,7 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       const display = await p.locator('#setup').evaluate(element => getComputedStyle(element).display);
       if (!held) throw Error('lab.ts was not held at first contentful paint');
       if (display !== 'grid') throw Error(`setup display at first contentful paint: expected grid, got ${display}`);
+      if (!await p.locator('#setup [type=submit]').isDisabled()) throw Error('Start enabled before hydration');
       release();
       await p.locator('select[name="size"] option').first().waitFor({ state: 'attached' });
       await p.locator('#setup [type=submit]:enabled').waitFor();
@@ -97,20 +98,33 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       await withLabDatabase(db => writeLab(db, { replace: true, batch: { id: 'options-restore-probe', revision: labRevision, config: { gamesPerPair: 385, seed: 42, bots: ['medium', 'medium'] }, total: 385, state: 'pending' } }));
     });
     await p.reload();
-    await p.locator('#setup [type=submit]:enabled').waitFor();
+    await p.locator('#resume:visible:enabled').waitFor();
+    check(await p.locator('#setup [type=submit]').isDisabled(), 'Saved batch allowed Start');
     await verify('restored mirror', mirror, '385', true);
     check(await p.locator('select[name="mode"]').inputValue() === 'pair' && await p.locator('select[name="botA"]').inputValue() === 'medium' && await p.locator('select[name="botB"]').inputValue() === 'medium', 'restored controls');
     const restoredState = await p.evaluate(async () => {
       const { readLab, withLabDatabase } = await import('/src/game/lab-storage.ts');
-      return { stored: await withLabDatabase(readLab), report: document.querySelector('#results').textContent, percent: document.querySelector('#progress-percent').textContent, counts: document.querySelector('#counts').textContent };
+      return { stored: await withLabDatabase(readLab), report: document.querySelector('#results').textContent, progress: document.querySelector('#progress').value, percent: document.querySelector('#progress-percent').textContent, counts: document.querySelector('#counts').textContent };
     });
-    await p.locator('select[name="mode"]').selectOption('all');
-    await verify('all after restore', all, '385', true);
+    const mode = p.locator('select[name="mode"]');
+    check(await mode.isDisabled(), 'Restored paused mode is editable');
+    await mode.focus();
+    check(!await mode.evaluate(element => element === document.activeElement), 'Disabled mode received focus');
+    await p.keyboard.press('ArrowUp');
+    check(await mode.inputValue() === 'pair', 'Keyboard changed disabled mode');
+    await verify('mirror remains locked after restore', mirror, '385', true);
     const afterChange = await p.evaluate(async () => {
       const { readLab, withLabDatabase } = await import('/src/game/lab-storage.ts');
-      return { stored: await withLabDatabase(readLab), report: document.querySelector('#results').textContent, percent: document.querySelector('#progress-percent').textContent, counts: document.querySelector('#counts').textContent };
+      return { stored: await withLabDatabase(readLab), report: document.querySelector('#results').textContent, progress: document.querySelector('#progress').value, percent: document.querySelector('#progress-percent').textContent, counts: document.querySelector('#counts').textContent };
     });
-    check(JSON.stringify(restoredState) === JSON.stringify(afterChange), 'setup changes altered saved report, percent or counts');
+    check(JSON.stringify(restoredState) === JSON.stringify(afterChange), 'disabled setup interaction altered saved report, progress, percent or counts');
+    await p.locator('#cancel').click();
+    await p.locator('#clear-results:enabled').waitFor();
+    await p.locator('#clear-results').click();
+    await p.locator('#clear-dialog').getByRole('button', { name: 'Limpiar resultados', exact: true }).click();
+    await p.locator('#setup [type=submit]:enabled').waitFor();
+    await mode.selectOption('all');
+    await verify('all after clear', all, '385');
     return results;
   } finally { await context.close(); }
 };
