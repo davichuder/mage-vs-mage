@@ -20,7 +20,6 @@ const availableThreads = Math.max(1, navigator.hardwareConcurrency || 1);
 const automaticWorkers = Math.max(1, Math.floor(availableThreads / 2));
 workers.options[0].text = `Automático (${automaticWorkers})`;
 for (let count = 1; count <= availableThreads; count++) workers.add(new Option(String(count), String(count)));
-el('#worker-plan').textContent = `Hilos disponibles según el navegador: ${availableThreads}.`;
 const starts = el<HTMLSelectElement>('#starts');
 const viewFilter = el<HTMLElement>('#view-filter');
 const status = el<HTMLElement>('#status'), current = el<HTMLElement>('#current');
