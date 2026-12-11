@@ -75,7 +75,7 @@ async (browser, baseUrl) => {
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
       check(await page.locator('[data-rules]').evaluate(el => el === document.activeElement), `${width}: rules Escape lost focus`);
-      await tap(page.locator('[data-start="hotseat"]')); 
+      await tap(page.locator('[data-start="hotseat"]'));
       await page.locator('#south-name').fill('Sur');
       await page.locator('#north-name').fill('Norte');
       await tap(page.locator('[data-local-setup] [type=submit]'));
