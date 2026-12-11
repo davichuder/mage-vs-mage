@@ -59,11 +59,14 @@ test('Sobreestimulación applies after a lethal hit and increases next normal mo
 });
 
 test('explicit recipes reject unsupported inventory cards', () => {
-  for (const id of ['N999', 'C07', 'S01', 'toString']) {
-    assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), /Unsupported card/);
+  for (const id of ['N999', 'C999', 'S01', 'toString']) {
+    assert.throws(() => createGame('hotseat', rng, undefined, [id] as never), { message: `Unsupported card: ${id}` });
   }
-  const game = createGame('hotseat', rng, undefined, ['E05']);
-  for (const player of game.players) assert.deepEqual([...player.hand, ...player.deck].map(card => card.id), ['E05']);
+  const legacy = createGame('hotseat', rng, undefined, ['E05']);
+  for (const player of legacy.players) assert.deepEqual([...player.hand, ...player.deck].map(card => card.id), ['E05']);
+  const recipe: CardId[] = ['E05', 'C07', 'C08'];
+  const game = createGame('hotseat', rng, undefined, recipe);
+  for (const player of game.players) assert.deepEqual([...player.hand, ...player.deck].map(card => card.id).sort(), [...recipe].sort());
 });
 
 test('legacy ordered recipe preserves occurrence IDs and default deck size', () => {
@@ -95,7 +98,7 @@ test('bots see only supported public movement timers in a detached observation',
   assert.equal(defender.printed!.anchor, until);
 });
 
-test('explicit movement recipes reach simulator statistics without enabling inventory spells', async () => {
+test('explicit movement recipes reach simulator statistics and validate inventory IDs', async () => {
   const job = { index: 0, seed: 73, bots: ['hard', 'very-hard'] as ['hard', 'very-hard'] };
   const recipe = Array.from({ length: 30 }, (_, i): CardId => i % 2 ? 'N11' : 'N01');
   const record = await simulateMatch(job, { recipe, maxActions: 220, yieldEvery: 220 });
@@ -109,6 +112,8 @@ test('explicit movement recipes reach simulator statistics without enabling inve
     assert.equal(actions.spells, 0);
     assert.equal(actions.equipment, 0);
   }
-  await assert.rejects(simulateMatch(job, { recipe: ['N01', 'C08' as CardId, 'N11'] }),
-    { message: 'Unsupported card: C08' });
+  const supported = await simulateMatch(job, { recipe: ['N01', 'C07', 'C08', 'N11'], maxActions: 1 });
+  assert.ok(supported.snapshot);
+  await assert.rejects(simulateMatch(job, { recipe: ['N01', 'C999' as CardId, 'N11'] }),
+    { message: 'Unsupported card: C999' });
 });

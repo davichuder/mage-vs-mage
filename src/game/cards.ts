@@ -87,11 +87,7 @@ export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...Object.fromEntries(MYTHIC_CREATURES.filter(card => card.attackEffect && ['anchor', 'overstimulate', 'bloodlust', 'purifying-flame', 'push', 'bleed', 'rend', 'amnesia', 'vertigo', 'delirium', 'guard', 'scapegoat', 'knights-promise', 'spotlight', 'false-promise'].includes(card.attackEffect)).map(card => [card.id, card as CardDefinition])),
 };
 
-// The reference inventory includes historical designs that are never sampled.
-export const LIVE_CARDS: CardDefinition[] = [
-  ...Object.values(EQUIPMENT), CARDS.C04, CARDS.M03, ...Object.values(TRIO_SPELLS),
-  ...MYTHIC_CREATURES,
-] as CardDefinition[];
+export const LIVE_CARDS: CardDefinition[] = Object.values(PLAYABLE_CARD_BY_ID);
 
 export interface CardInstance { uid: string; id: CardId }
 
