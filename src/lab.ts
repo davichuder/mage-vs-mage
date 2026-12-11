@@ -3,7 +3,7 @@ import type { BotDifficulty } from './game/bots.ts';
 import { batchAttempts, LAB_PRESETS, planBatch, summarizeBot } from './game/simulation.ts';
 import type { BatchConfig, MatchRecord } from './game/simulation.ts';
 import type { Distribution } from './game/statistics.ts';
-import { starterResults, observations, orientPair, pooledObservations, pooledGames, progressPercent, renderTopCards } from './game/lab-data.ts';
+import { starterResults, observations, orientPair, outcomeGames, pooledObservations, pooledGames, progressPercent, renderTopCards } from './game/lab-data.ts';
 import { createCharts, hasDensity } from './game/lab-charts.ts';
 import { describe, wilson95 } from './game/statistics.ts';
 import { beginSession, receive, requestCancel } from './game/batch-session.ts';
@@ -131,12 +131,12 @@ function dashboard() {
   const cumulative = (items: typeof obsA) => { let wins = 0; return items.map((item, i) => (wins += Number(item.won)) / (i + 1)); };
   const metrics = Object.keys(metricLabels) as Metric[];
   const initiative = games.map(item => ({ ...item, won: item.snapshot.winner === item.snapshot.first }));
-  const scoreText = general ? `${games.length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida.`
+  const scoreText = general ? `${records.filter(record => record.status === 'completed').length} partidas completadas · ${obsA.length} observaciones de jugador. La duración cuenta una vez por partida con ganador.`
     : `Vista filtrada: ${label(a)} ${summaryA.wins}/${summaryA.completed} (${percent(summaryA.winRate)}) · ${label(b)} ${summaryB.wins}/${summaryB.completed} (${percent(summaryB.winRate)}).`;
   const nextKey = JSON.stringify([general ? 'general' : [a, b], beginning]);
   if (comparisonKey !== nextKey) {
     charts.clear();
-    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}" hidden></p>${distributionCharts(metric)}</article>`).join('')}<article class="metric-card reason-card"><h4>Victorias por vida o por cordura</h4><p>Porcentaje sobre motivos conocidos.</p><div data-reasons></div></article>${(['firstDamage', 'presence'] as const).map(metric => `<article class="metric-card"><h4>${metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero'}</h4>${distributionCharts(metric)}<p data-telemetry="${metric}"></p></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
+    results.innerHTML = `<article class="comparison"><h3>${general ? 'General' : `${escape(label(a))} contra ${escape(label(b))}`}</h3><p data-score></p>${general ? '' : '<p>Victorias / partidas completadas.</p><div class="role-scores"><div data-role-score="starter" role="region" aria-label="Al comenzar"></div><div data-role-score="responder" role="region" aria-label="Al responder"></div></div>'}<h4>Evolución acumulada de victorias${general ? ' de quien comienza' : ''}</h4><div class="trend-chart" data-chart="trend"></div><div class="metric-grid">${metrics.map(metric => `<article class="metric-card"><h4>${escape(metricLabels[metric])}</h4><p data-summary="${metric}" hidden></p>${distributionCharts(metric)}</article>`).join('')}<article class="metric-card reason-card"><h4>Resultados por motivo</h4><p>Partidas: porcentaje sobre motivos conocidos; victorias por bot: porcentaje sobre motivos conocidos de sus victorias.</p><div data-reasons></div></article>${(['firstDamage', 'presence'] as const).map(metric => `<article class="metric-card"><h4>${metric === 'firstDamage' ? 'Turno del primer daño al mago rival' : 'Presencia en el tablero'}</h4>${distributionCharts(metric)}<p data-telemetry="${metric}"></p></article>`).join('')}</div><h4>Cartas más jugadas</h4><div class="top-cards">${names.map((name, i) => `<div>${general ? '' : `<strong>${escape(name)}</strong>`}<ul data-top="${i}"></ul></div>`).join('')}</div></article>`;
     comparisonKey = nextKey;
   }
   results.querySelector('[data-score]')!.textContent = `${scoreText} Una muestra pequeña no basta para concluir que hay una diferencia de habilidad. Los resultados con semillas emparejadas están correlacionados y no prueban diferencias pequeñas.`;
@@ -178,15 +178,16 @@ function dashboard() {
   const sides = general ? [obsA] : [obsA, obsB];
   const reasons = ['health', 'sanity', 'both', 'double-defeat'] as const;
   const reasonLabels = ['Vida', 'Cordura', 'Vida y cordura', 'Doble derrota'];
-  results.querySelector('[data-reasons]')!.innerHTML = sides.map((items, i) => {
-    const wins = general ? games : items.filter(item => item.won);
-    const measured = wins.filter(item => item.snapshot.telemetry?.winReason);
-    const lane = general ? 'General' : `${i ? 'B' : 'A'}: ${names[i]}`;
+  const outcomeRecords = general ? outcomeGames(records) : outcomeGames(records, a, b, beginning);
+  const lanes = [{ label: general ? 'General' : 'Partidas', snapshots: outcomeRecords.map(record => record.snapshot!) },
+    ...(general ? [] : sides.map((items, i) => ({ label: `${i ? 'B' : 'A'}: ${names[i]}`, snapshots: items.filter(item => item.won).map(item => item.snapshot) })))];
+  results.querySelector('[data-reasons]')!.innerHTML = lanes.map(({ label: lane, snapshots }) => {
+    const measured = snapshots.filter(snapshot => reasons.some(reason => snapshot.telemetry?.winReason === reason));
     const rows = reasons.map((reason, j) => {
-      const count = measured.filter(item => item.snapshot.telemetry?.winReason === reason).length;
-      return `<div class="reason-row" data-reason-row="${reasonLabels[j]}"><div class="reason-value"><span>${reasonLabels[j]}: ${count}</span><strong>${percent(count / measured.length)}</strong></div><div class="reason-track" aria-hidden="true"><span class="reason-bar" data-reason-bar style="width:${count / measured.length * 100}%"></span></div></div>`;
+      const count = measured.filter(snapshot => snapshot.telemetry?.winReason === reason).length;
+      return `<div class="reason-row" data-reason-row="${reasonLabels[j]}"><div class="reason-value"><span>${reasonLabels[j]}: ${count}/${measured.length}</span><strong>${percent(count / measured.length)}</strong></div><div class="reason-track" aria-hidden="true"><span class="reason-bar" data-reason-bar style="width:${count / measured.length * 100}%"></span></div></div>`;
     }).join('');
-    return `<div class="reason-lane" data-reason-lane="${escape(lane)}"><strong>${escape(lane)}</strong>${measured.length ? `<div class="reason-rows">${rows}</div>` : '<p>Sin datos</p>'}</div>`;
+    return `<div class="reason-lane" data-reason-lane="${escape(lane)}"><strong>${escape(lane)}</strong><p>Motivos conocidos: ${measured.length}/${snapshots.length}</p>${measured.length ? `<div class="reason-rows">${rows}</div>` : '<p>Sin datos</p>'}</div>`;
   }).join('');
   for (const metric of ['firstDamage', 'presence'] as const) {
     const samples = sides.map(items => items.flatMap(({ snapshot, owner }) => {

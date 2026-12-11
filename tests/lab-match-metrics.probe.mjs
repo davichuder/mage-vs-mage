@@ -14,7 +14,8 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
         await writeLab(db, { replace: true, batch: { id: 'metrics', revision: labRevision, config, total: jobs.length, state: 'cancelled' } });
         for (const job of jobs.slice(0, 3)) {
           const game = createGame('bot', seededRng(job.seed), job.bots);
-          game.winner = 0; game.turn = 8; game.players[1].health = 0;
+          game.winner = 0; game.phase = 'finished'; game.turn = 8;
+          if (job.index === 2) game.players[1].sanity = 0; else game.players[1].health = 0;
           const snapshot = matchSnapshot(game, createMatchStats(game));
           if (job.index !== 0) snapshot.telemetry = { firstDamageTurn: [job.index === 1 ? 3 : null, null], presence: [{ sum: 0, samples: 2 }, { sum: 4, samples: 2 }], winReason: job.index === 1 ? 'health' : 'sanity' };
           await writeLab(db, { record: { ...job, status: 'completed', snapshot } });
@@ -24,7 +25,7 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
     await page.reload();
     await page.getByText('Tanda cancelada. Resultados parciales guardados en este navegador.', { exact: true }).waitFor();
     const headings = await page.locator('.metric-grid > .metric-card > h4').allTextContents();
-    const expected = ['Turnos de partida', 'Criaturas invocadas', 'Criaturas propias destruidas', 'Vida final', 'Cordura final', 'Hechizos lanzados', 'Armamentos jugados', 'Desguaces', 'Descartes de limpieza', 'Victorias por vida o por cordura', 'Turno del primer daño al mago rival', 'Presencia en el tablero'];
+    const expected = ['Turnos de partida', 'Criaturas invocadas', 'Criaturas propias destruidas', 'Vida final', 'Cordura final', 'Hechizos lanzados', 'Armamentos jugados', 'Desguaces', 'Descartes de limpieza', 'Resultados por motivo', 'Turno del primer daño al mago rival', 'Presencia en el tablero'];
     if (JSON.stringify(headings) !== JSON.stringify(expected) || await page.locator('.metric-card').count() !== 12) throw Error(`Expected 12 direct metric grid cards in order: ${JSON.stringify(headings)}`);
     const titleInsets = await page.locator('.metric-grid > .metric-card').evaluateAll(cards => cards.map(card => ({ title: card.querySelector('h4').textContent, inset: card.querySelector('h4').getBoundingClientRect().top - card.getBoundingClientRect().top })));
     if (titleInsets.some(item => Math.abs(item.inset - titleInsets[0].inset) > 1)) throw Error(`Metric title insets differ: ${JSON.stringify(titleInsets)}`);
@@ -43,22 +44,22 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
         lanes: [...host.querySelectorAll('[data-reason-lane]')].map(lane => ({ label: lane.dataset.reasonLane, text: lane.textContent, laneWidth: lane.getBoundingClientRect().width, rows: [...lane.querySelectorAll('[data-reason-row]')].map(row => { const track = row.querySelector('.reason-track').getBoundingClientRect(), rect = row.getBoundingClientRect(); return { label: row.dataset.reasonRow, text: row.textContent, width: row.querySelector('[data-reason-bar]')?.style.width, top: rect.top, bottom: rect.bottom, trackWidth: track.width }; }) })),
         overflow: host.scrollWidth > host.clientWidth,
       }));
-      if (actual.lanes.some(lane => /con motivo/i.test(lane.text))) throw Error(`Redundant reason coverage shown: ${JSON.stringify(actual)}`);
       if (actual.overflow || actual.lanes.length !== expected.length) throw Error(`Missing labelled lanes or overflow: ${JSON.stringify(actual)}`);
       for (let i = 0; i < expected.length; i++) {
         const lane = actual.lanes[i], want = expected[i];
         if (lane.label !== want.label || (!want.rows.length && !lane.text.includes('Sin datos')) || lane.rows.length !== want.rows.length) throw Error(`Unexpected reason lane: ${JSON.stringify(actual)}`);
         for (let j = 0; j < want.rows.length; j++) {
           const row = lane.rows[j], [label, text, width] = want.rows[j];
+          const denominator = want.rows.reduce((sum, item) => sum + Number(item[1].split(': ')[1]), 0);
           const displayedPercent = `${Number.parseFloat(width).toLocaleString('es', { maximumFractionDigits: 2 })} %`;
-          if (row.label !== label || !row.text.includes(text) || !row.text.includes(displayedPercent) || row.width !== width) throw Error(`Unexpected reason row: ${JSON.stringify(actual)}`);
+          if (row.label !== label || !row.text.includes(`${text}/${denominator}`) || !row.text.includes(displayedPercent) || row.width !== width) throw Error(`Unexpected reason row: ${JSON.stringify(actual)}`);
           const gap = j ? row.top - lane.rows[j - 1].bottom : null;
           const minGap = suppliedPage.viewportSize().width > 600 ? 24 : 12;
           if (Math.abs(row.trackWidth - lane.laneWidth) > 1 || (gap !== null && (gap < minGap || gap > 32))) throw Error(`Reason tracks must stack full-width with bounded spacing: ${JSON.stringify(actual)}`);
         }
       }
     };
-    if (await page.locator('.reason-card > p').textContent() !== 'Porcentaje sobre motivos conocidos.') throw Error('Reason percentage subtitle changed');
+    if (await page.locator('.reason-card > p').textContent() !== 'Partidas: porcentaje sobre motivos conocidos; victorias por bot: porcentaje sobre motivos conocidos de sus victorias.') throw Error('Reason percentage subtitle changed');
     const general = await report();
     await assertReasons([{ label: 'General', rows: [['Vida', 'Vida: 1', '50%'], ['Cordura', 'Cordura: 1', '50%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }]);
     const geometry = await page.locator('[data-reasons]').evaluate(host => {
@@ -88,13 +89,13 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
     await page.locator('#pair option:not([value="general"])').first().evaluate(option => { option.selected = true; option.parentElement.dispatchEvent(new Event('change')); });
     await checkTileInsets(6);
     const pair = await report();
-    await assertReasons([{ label: 'A: Muy fácil', rows: [] }, { label: 'B: Medio', rows: [['Vida', 'Vida: 1', '50%'], ['Cordura', 'Cordura: 1', '50%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }]);
+    await assertReasons([{ label: 'Partidas', rows: [['Vida', 'Vida: 1', '50%'], ['Cordura', 'Cordura: 1', '50%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }, { label: 'A: Muy fácil', rows: [] }, { label: 'B: Medio', rows: [['Vida', 'Vida: 1', '50%'], ['Cordura', 'Cordura: 1', '50%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }]);
     const pairLanes = await page.locator('[data-reason-lane]').evaluateAll(lanes => lanes.map(lane => ({ label: lane.dataset.reasonLane, text: lane.textContent })));
-    if (pairLanes.length !== 2 || !pairLanes[0].label.startsWith('A:') || !pairLanes[1].label.startsWith('B:') || !pairLanes.some(lane => lane.text.includes('Sin datos'))) throw Error(`Unexpected matchup lanes: ${JSON.stringify(pairLanes)}`);
+    if (pairLanes.length !== 3 || pairLanes[0].label !== 'Partidas' || !pairLanes[1].label.startsWith('A:') || !pairLanes[2].label.startsWith('B:') || !pairLanes.some(lane => lane.text.includes('Sin datos'))) throw Error(`Unexpected matchup lanes: ${JSON.stringify(pairLanes)}`);
     if (!pair.firstDamage.includes('A:') || !pair.firstDamage.includes('B:')) throw Error(`Missing pair sides: ${JSON.stringify(pair)}`);
     await page.locator('#starts').selectOption('yes');
     const filtered = await report();
-    await assertReasons([{ label: 'A: Muy fácil', rows: [] }, { label: 'B: Medio', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 1', '100%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }]);
+    await assertReasons([{ label: 'Partidas', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 1', '100%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }, { label: 'A: Muy fácil', rows: [] }, { label: 'B: Medio', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 1', '100%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }]);
     if (JSON.stringify(filtered) === JSON.stringify(pair)) throw Error('Role filter did not affect metrics');
     await page.reload();
     await page.getByText('Tanda cancelada. Resultados parciales guardados en este navegador.', { exact: true }).waitFor();
@@ -110,6 +111,8 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
           record.bots = ['easy', 'easy'];
           if (record.snapshot.telemetry) {
             record.snapshot.telemetry.winReason = record.index === 1 ? 'both' : 'double-defeat';
+            record.snapshot.players[1].health = 0; record.snapshot.players[1].sanity = 0;
+            if (record.index !== 1) { delete record.snapshot.winner; record.snapshot.players[0].health = 0; }
             record.snapshot.telemetry.presence[0] = { sum: 0, samples: 0 };
           }
           await writeLab(db, { record });
@@ -120,12 +123,14 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
     await page.getByText('Tanda cancelada. Resultados parciales guardados en este navegador.', { exact: true }).waitFor();
     await page.locator('#pair').selectOption('general');
     const mirrorGeneral = await report();
+    const mirrorScore = await page.locator('[data-score]').textContent();
+    if (!mirrorScore.startsWith('3 partidas completadas · 4 observaciones de jugador. La duración cuenta una vez por partida con ganador.')) throw Error(`Unexpected mirror General score: ${mirrorScore}`);
     await assertReasons([{ label: 'General', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 0', '0%'], ['Vida y cordura', 'Vida y cordura: 1', '50%'], ['Doble derrota', 'Doble derrota: 1', '50%']] }]);
-    if (!mirrorGeneral.reasons.includes('Vida y cordura: 1') || !mirrorGeneral.reasons.includes('Doble derrota: 1') || !mirrorGeneral.presence.includes('cobertura 2/6')) throw Error(`Unexpected mirror General: ${JSON.stringify(mirrorGeneral)}`);
+    if (!mirrorGeneral.reasons.includes('Vida y cordura: 1') || !mirrorGeneral.reasons.includes('Doble derrota: 1') || !mirrorGeneral.presence.includes('cobertura 1/4')) throw Error(`Unexpected mirror General: ${JSON.stringify(mirrorGeneral)}`);
     await page.locator('#pair option:not([value="general"])').first().evaluate(option => { option.selected = true; option.parentElement.dispatchEvent(new Event('change')); });
     const mirror = await report();
-    await assertReasons([{ label: 'A: Muy fácil (comienza)', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 0', '0%'], ['Vida y cordura', 'Vida y cordura: 1', '100%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }, { label: 'B: Muy fácil (responde)', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 0', '0%'], ['Vida y cordura', 'Vida y cordura: 0', '0%'], ['Doble derrota', 'Doble derrota: 1', '100%']] }]);
-    if (!mirror.reasons.includes('A:') || !mirror.reasons.includes('B:') || !mirror.presence.includes('cobertura 1/3')) throw Error(`Unexpected mirror split: ${JSON.stringify(mirror)}`);
+    await assertReasons([{ label: 'Partidas', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 0', '0%'], ['Vida y cordura', 'Vida y cordura: 1', '50%'], ['Doble derrota', 'Doble derrota: 1', '50%']] }, { label: 'A: Muy fácil (comienza)', rows: [['Vida', 'Vida: 0', '0%'], ['Cordura', 'Cordura: 0', '0%'], ['Vida y cordura', 'Vida y cordura: 1', '100%'], ['Doble derrota', 'Doble derrota: 0', '0%']] }, { label: 'B: Muy fácil (responde)', rows: [] }]);
+    if (!mirror.reasons.includes('A:') || !mirror.reasons.includes('B:') || !mirror.presence.includes('cobertura 1/2')) throw Error(`Unexpected mirror split: ${JSON.stringify(mirror)}`);
     await page.locator('#starts').selectOption('yes');
     const mirrorFiltered = await report();
     if (JSON.stringify(mirrorFiltered) !== JSON.stringify(mirror)) throw Error('Mirror starter orientation changed');
@@ -144,7 +149,7 @@ async (suppliedPage, baseUrl = 'http://127.0.0.1:5175') => {
     await page.locator('#pair').selectOption('general');
     const old = await report();
     await assertReasons([{ label: 'General', rows: [] }]);
-    if (!Object.values(old).every(value => value.includes('Sin datos')) || !old.firstDamage.includes('0/0 medidos') || !old.presence.includes('cobertura 0/6')) throw Error(`Unexpected old data: ${JSON.stringify(old)}`);
+    if (!Object.values(old).every(value => value.includes('Sin datos')) || !old.firstDamage.includes('0/0 medidos') || !old.presence.includes('cobertura 0/4')) throw Error(`Unexpected old data: ${JSON.stringify(old)}`);
     return { geometry, titleInsets, tileInsets, headings, general, pair, filtered, mirrorGeneral, mirror, old };
   } finally { await context.close(); }
 };
