@@ -5,7 +5,7 @@ import { TRIO_SPELLS } from './spell-trios.ts';
 export type Family = 'body' | 'mind' | 'hybrid';
 export type AttackType = 'physical' | 'mental';
 export type LegacyCardId = 'C01' | 'C02' | 'C03' | 'C04' | 'M01' | 'M02' | 'M03' | 'M04' | 'H01' | 'H02' | 'H03';
-export type CardId = LegacyCardId | 'C05' | 'C06' | 'C09' | 'C10' | 'C11' | 'C12' | 'M05' | 'M06' | 'M09' | 'M10' | 'M11' | 'M12' | 'H04' | 'H05' | 'H07' | 'H08' | 'H09' | 'H10' | `N${number}` | `E${number}` | `S${number}`;
+export type CardId = LegacyCardId | 'C07' | 'M07' | 'H06' | 'C15' | 'M15' | 'H13' | 'H14' | 'C08' | 'C13' | 'C14' | 'H11' | 'M08' | 'M13' | 'M14' | 'H12' | 'C05' | 'C06' | 'C09' | 'C10' | 'C11' | 'C12' | 'M05' | 'M06' | 'M09' | 'M10' | 'M11' | 'M12' | 'H04' | 'H05' | 'H07' | 'H08' | 'H09' | 'H10' | `N${number}` | `E${number}` | `S${number}`;
 
 type PactReward = ReadonlyArray<readonly ['health' | 'sanity' | 'matter' | 'focus', number]>;
 
@@ -23,12 +23,13 @@ export interface CardDefinition {
   attack?: AttackType;
   attackEffect?: 'anchor' | 'overstimulate' | 'bloodlust' | 'purifying-flame' | 'push' | 'bleed' | 'rend' | 'amnesia' | 'vertigo' | 'delirium' | 'guard' | 'scapegoat' | 'knights-promise' | 'spotlight' | 'false-promise';
   healing?: { bar: 'health' | 'sanity' | 'lower'; amount: number };
-  spellEffect?: 'draw' | 'draw-grave' | 'steal' | 'disarm' | 'usurp' | 'swap-gear' | 'forge' | 'fracture' | 'ward' | 'lower-res' | 'raise-res' | 'mirror' | 'damage-unit' | 'relay' | 'recast' | 'bounce-enemy' | 'bounce-ally' | 'swap-control' | 'reorder-deck' | 'peek-hand' | 'peek-mixed';
+  spellEffect?: 'draw' | 'draw-grave' | 'heal-unit' | 'steal' | 'disarm' | 'usurp' | 'swap-gear' | 'forge' | 'fracture' | 'ward' | 'lower-res' | 'raise-res' | 'mirror' | 'damage-unit' | 'relay' | 'recast' | 'bounce-enemy' | 'bounce-ally' | 'swap-control' | 'reorder-deck' | 'peek-hand' | 'peek-mixed';
   opponentLoss?: Array<['health' | 'sanity' | 'matter' | 'focus', number]>;
   pact?: { gift: CardDefinition['kind']; rewards: readonly [PactReward, PactReward] };
   weaken?: 'base' | 'physical' | 'mental' | 'move';
   recallKind?: CardDefinition['kind'];
   statusSpell?: { apply: 'push' | 'bleed' | 'vertigo' } | { remove: 'bleed' | 'vertigo' | 'delirium' };
+  equipmentEffect?: 'physical' | 'mental' | 'boost' | 'armor';
   text: string;
 }
 
@@ -65,6 +66,21 @@ const creatureSources: Record<string, CardDefinition> = { ...CARDS, ...CATALOG_C
 export const PLAYABLE_CARD_BY_ID: Record<CardId, CardDefinition> = {
   ...CARDS,
   ...CATALOG_CREATURE_BASE,
+  C07: { id: 'C07', name: 'Arma de Materia', family: 'body', kind: 'equipment', matter: 3, focus: 0, copies: 3, equipmentEffect: 'physical', text: 'El ataque del portador es físico.' },
+  M07: { id: 'M07', name: 'Arma Onírica', family: 'mind', kind: 'equipment', matter: 0, focus: 3, copies: 3, equipmentEffect: 'mental', text: 'El ataque del portador es mental.' },
+  H06: { id: 'H06', name: 'Arma del Umbral', family: 'hybrid', kind: 'equipment', matter: 2, focus: 1, copies: 3, equipmentEffect: 'boost', text: 'El portador obtiene +1 ATQ. Reencarnación.' },
+  C15: { id: 'C15', name: 'Escudo de Materia', family: 'body', kind: 'equipment', matter: 3, focus: 0, copies: 0, equipmentEffect: 'armor', text: 'El daño de ataques al portador se reduce en 1 si es de 2 o más.' },
+  M15: { id: 'M15', name: 'Escudo Onírico', family: 'mind', kind: 'equipment', matter: 0, focus: 3, copies: 0, equipmentEffect: 'armor', text: 'El daño de ataques al portador se reduce en 1 si es de 2 o más.' },
+  H13: { id: 'H13', name: 'Armadura del Velo', family: 'hybrid', kind: 'equipment', matter: 1, focus: 2, copies: 0, equipmentEffect: 'armor', text: 'El daño de ataques al portador se reduce en 1 si es de 2 o más. Reencarnación.' },
+  H14: { id: 'H14', name: 'Hoja del Umbral', family: 'hybrid', kind: 'equipment', matter: 2, focus: 1, copies: 0, equipmentEffect: 'boost', text: 'El portador obtiene +1 ATQ. Reencarnación.' },
+  C08: { id: 'C08', name: 'Alivio Corporal', family: 'body', kind: 'spell', matter: 1, focus: 0, copies: 3, spellEffect: 'draw', text: 'Roba hasta 2 cartas de tu mazo.' },
+  C13: { id: 'C13', name: 'Vigor Corporal', family: 'body', kind: 'spell', matter: 2, focus: 0, copies: 0, spellEffect: 'draw', text: 'Roba hasta 2 cartas de tu mazo.' },
+  C14: { id: 'C14', name: 'Pulso Corporal', family: 'body', kind: 'spell', matter: 1, focus: 0, copies: 0, spellEffect: 'heal-unit', text: 'Una criatura propia recupera hasta 2 de Resistencia, sin eliminar penalizaciones.' },
+  H11: { id: 'H11', name: 'Renovación', family: 'hybrid', kind: 'spell', matter: 1, focus: 1, copies: 0, spellEffect: 'heal-unit', text: 'Una criatura propia recupera hasta 2 de Resistencia, sin eliminar penalizaciones.' },
+  M13: { id: 'M13', name: 'Claridad', family: 'mind', kind: 'spell', matter: 0, focus: 2, copies: 0, spellEffect: 'draw', text: 'Roba hasta 2 cartas de tu mazo.' },
+  M08: { id: 'M08', name: 'Calma Mental', family: 'mind', kind: 'spell', matter: 0, focus: 1, copies: 3, spellEffect: 'steal', text: 'Toma una carta al azar de la mano rival.' },
+  M14: { id: 'M14', name: 'Serenidad', family: 'mind', kind: 'spell', matter: 0, focus: 1, copies: 0, spellEffect: 'steal', text: 'Toma una carta al azar de la mano rival.' },
+  H12: { id: 'H12', name: 'Equilibrio', family: 'hybrid', kind: 'spell', matter: 1, focus: 1, copies: 0, spellEffect: 'steal', text: 'Toma una carta al azar de la mano rival.' },
   ...Object.fromEntries(CATALOG_CREATURE_ADDITIONS.map(([id, source, name]) => [id, { ...creatureSources[source], id, name, copies: 0 }])),
   ...Object.fromEntries((['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11', 'E12', 'E13', 'E14', 'E15', 'E16', 'E17', 'E18', 'E19', 'E20', 'E21', 'E22', 'E23', 'E24', 'E25', 'E26', 'E27', 'E28', 'E29', 'E30', 'E31', 'E32', 'E33', 'E34', 'E35', 'E36'] as const).map(id => [id, EQUIPMENT[id]])),
   ...Object.fromEntries((['S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26', 'S27', 'S28', 'S29', 'S30', 'S31', 'S32', 'S33', 'S34', 'S35', 'S36', 'S37', 'S38', 'S39', 'S40', 'S41', 'S42', 'S43', 'S44', 'S45'] as const).map(id => [id, TRIO_SPELLS[id]])),
