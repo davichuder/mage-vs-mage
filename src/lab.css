@@ -53,7 +53,13 @@
 .setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .setup .actions, .setup #batch-state { grid-column: 1 / -1; }
 .setup .input, .setup .select { width: 100%; }
-@media (max-width: 600px) { .setup { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setup > label { grid-column: 1 / -1; min-width: 0; }
+  .setup > label:has([name="botA"]), .setup > label:has([name="botB"]) { grid-column: auto; }
+  .setup :is(.input, .select) { min-height: 44px; }
+}
+@media (max-width: 340px) { .setup [name="size"] { font-size: 12px; padding-left: 8px; } }
 .setup label, .filters label { display: grid; gap: 6px; font-size: 13px; }
 .filters label { max-width: 100%; }
 .filters .select { width: 180px; max-width: 100%; }
