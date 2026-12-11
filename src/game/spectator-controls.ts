@@ -8,10 +8,17 @@ export function updateSpectatorView(current: ParentNode, next: ParentNode): bool
   const sidebar = current.querySelector<HTMLElement>('.sidebar');
   const nextSidebar = next.querySelector<HTMLElement>('.sidebar');
   if (sidebar && nextSidebar) sidebar.className = nextSidebar.className;
+  const details = current.querySelector<HTMLDetailsElement>('.turn-details');
+  const summaryFocused = !!details && document.activeElement === details.querySelector('summary');
   regions.forEach((_, index) => {
     oldNodes[index]!.innerHTML = newNodes[index]!.innerHTML;
     oldNodes[index]!.className = newNodes[index]!.className;
   });
+  const nextDetails = current.querySelector<HTMLDetailsElement>('.turn-details');
+  if (details && nextDetails) {
+    nextDetails.open = details.open;
+    if (summaryFocused) nextDetails.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+  }
   text.forEach((_, index) => {
     const i = regions.length + index;
     oldNodes[i]!.textContent = newNodes[i]!.textContent;

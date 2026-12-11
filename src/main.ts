@@ -216,7 +216,7 @@ function cardReference(card: CardDefinition, owner?: Owner): string {
 }
 
 function header(inMatch = false): string {
-  return `<header class="topbar"><a class="brand" href="#" data-home>${glyph()}<span>Mage <i>vs.</i> Mage<small>Out of your mind</small></span></a><nav aria-label="Menú principal"><button class="btn btn-ghost btn-sm" data-deck>Colección completa</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-my-deck>Mazo inicial</button>' : ''}<button class="btn btn-ghost btn-sm" data-rules>Reglamento</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-restart>Reiniciar</button><button class="btn btn-ghost btn-sm" data-exit>Salir</button>' : '<span class="local-note">Partida local · v0.1</span>'}</nav></header>`;
+  return `<header class="topbar"><a class="brand" href="#" data-home>${glyph()}<span>Mage <i>vs.</i> Mage<small>Out of your mind</small></span></a><div class="header-actions"><button class="btn btn-ghost btn-sm menu-toggle" data-menu data-focus-key="menu" aria-expanded="false" aria-controls="main-menu" aria-label="Menú"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><nav id="main-menu" aria-label="Menú principal"><button class="btn btn-ghost btn-sm" data-deck>Colección completa</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-my-deck>Mazo inicial</button>' : ''}<button class="btn btn-ghost btn-sm" data-rules>Reglamento</button>${inMatch ? '<button class="btn btn-ghost btn-sm" data-restart data-focus-key="restart">Reiniciar</button>' : '<span class="local-note">Partida local · v0.1</span>'}</nav>${inMatch ? '<button class="btn btn-ghost btn-sm" data-exit>Salir</button>' : ''}</div></header>`;
 }
 
 function startScreen(): string {
@@ -287,7 +287,8 @@ function board(): string {
     const targets = !needsType ? actions.filter(a => a.type === 'attack' && a.target === `mage-${owner}`) : [];
     return `<div class="board-edge ${targets.length ? 'mage-target' : ''}"><span>Retaguardia ${owner === 0 ? 'Sur' : 'Norte'} · ${escape(game!.players[owner].name)}</span>${targets.length ? targets.map(a => `<div data-mage-target>${actionButton(a, `Atacar al Mago${targets.length > 1 ? ` · ${a.attackType === 'physical' ? 'Vida' : 'Cordura'}` : ''}`)}</div>`).join('') : `<span>${reference}</span>`}</div>`;
   };
-  return `<div class="board-frame" data-perspective="${perspective}">${edge(perspective === 0 ? 1 : 0, 'Campo rival')}<div class="tactical-board" role="group" aria-label="Tablero táctico de cuatro filas por seis columnas">${squares}</div>${edge(perspective, 'Tu campo de referencia')}</div>`;
+  const boardSelection = card && actions.length && squares.includes('legal-cell') ? `<div class="board-selection"><p>${escape(CARD_BY_ID[card.id].name)} · ${needsSource ? 'Elige una casilla libre resaltada de tu Retaguardia como origen del hechizo.' : 'Selecciona una casilla o un objetivo resaltado en el tablero.'}</p><button class="btn btn-sm" data-cancel-selection>Cancelar selección</button></div>` : '';
+  return `<div class="board-frame" data-perspective="${perspective}">${boardSelection}${edge(perspective === 0 ? 1 : 0, 'Campo rival')}<div class="tactical-board" role="group" tabindex="-1" data-focus-key="board" aria-label="Tablero táctico de cuatro filas por seis columnas">${squares}</div>${edge(perspective, 'Tu campo de referencia')}</div>`;
 }
 
 function hand(): string {
@@ -302,7 +303,7 @@ function hand(): string {
     const reason = playable ? game!.phase === 'discard' ? 'Disponible para descartar' : 'Disponible para jugar' : !canAct ? 'No se juega en esta etapa' : player.matter < card.matter || player.focus < card.focus ? 'Recursos insuficientes' : 'Sin origen u objetivo legal';
     return { playable, html: `<article class="card game-card ${card.family} ${selectedCard === instance.uid ? 'selected-card' : ''} ${playable ? 'playable-card' : 'unplayable-card'}"><button class="card-select" data-select-card="${escape(instance.uid)}" data-focus-key="card-${escape(instance.uid)}" aria-pressed="${selectedCard === instance.uid}" aria-label="${escape(card.name)}, ${escape(reason)}">${cardFace(card, owner)}</button><button class="btn btn-ghost btn-sm info-button" data-info-card="${card.id}" aria-label="Información y efectos de ${escape(card.name)}">i</button></article>` };
   });
-  return `<section class="hand-panel" data-hand-owner="${owner}" aria-label="Mano de ${escape(player.name)}"><div class="section-heading"><h2>Mano de ${escape(player.name)}</h2><span>${player.hand.length} cartas · máximo 7 al cerrar el turno</span></div><div class="hand-strip">${[true, false].map(playable => {
+  return `<section class="hand-panel" data-hand-owner="${owner}" tabindex="-1" data-focus-key="hand" aria-label="Mano de ${escape(player.name)}"><div class="section-heading"><h2>Mano de ${escape(player.name)}</h2><span>${player.hand.length} cartas · máximo 7 al cerrar el turno</span></div><div class="hand-strip">${[true, false].map(playable => {
     const group = cards.filter(card => card.playable === playable);
     return group.length ? `<div class="hand-group"><h3>${playable ? 'Disponibles' : 'No jugables ahora'} · ${group.length}</h3><div class="hand-cards">${group.map(card => card.html).join('')}</div></div>` : '';
   }).join('')}</div>${!cards.length ? '<p class="empty-hand">No quedan cartas en tu mano.</p>' : ''}</section>`;
@@ -432,7 +433,7 @@ function commandPanel(): string {
       content = `<h2>${phaseNames[state.phase]}</h2><p>${hints[state.phase]}</p><div class="quiet-sigil">${glyph(undefined, true)}</div>`;
     }
     const scrap = actions.filter(action => action.type === 'scrap');
-    if (scrap.length) content += `<section class="card scrap-options" aria-label="Desguazar"><h3>Desguazar · +1 Materia</h3><p>Una vez por turno: exilia una criatura de Cuerpo de tu cementerio y gana 1 de Materia. La carta sale de la partida.</p>${scrap.map(action => actionButton(action, `Desguazar ${CARDS[player.grave.find(c => c.uid === action.card)!.id].name}`)).join('')}</section>`;
+    if (scrap.length) content += `<section class="card scrap-options" aria-label="Desguazar"><h3>Desguazar · +1 Materia</h3><p>Una vez por turno: exilia una criatura de Cuerpo de tu cementerio y gana 1 de Materia. La carta sale de la partida.</p>${scrap.map(action => actionButton(action, `Desguazar ${CARD_BY_ID[player.grave.find(c => c.uid === action.card)!.id].name}`)).join('')}</section>`;
     const end = actions.find(action => action.type === 'end');
     if (end && state.phase !== 'discard') content += `<div class="phase-end">${actionButton(end, state.phase === 'scrap' ? 'Ir a Despliegue' : state.phase === 'deploy' ? 'Ir a Maniobra' : state.phase === 'move' ? 'Ir a Combate' : state.phase === 'combat' ? 'Ir a Limpieza' : 'Finalizar turno', 'Esta etapa se cierra; no podrás volver a ella.')}</div>`;
   }
@@ -446,7 +447,7 @@ function commandPanel(): string {
   }
   const roll = state.lastRoll;
   const notices = `${message ? `<p class="error-message" role="alert">${escape(message)}</p>` : ''}${fallbackNotice ? `<p class="error-message" role="status">${escape(fallbackNotice)}</p>` : ''}`;
-  return `<aside class="sidebar ${state.phase === 'recharge' && !state.pending ? 'recharge-active' : ''}"><section class="command-panel" aria-label="Acciones disponibles">${spectator && busy ? `<div data-spectator-notices>${notices}</div>` : notices}${content}</section><section class="dice-panel" aria-label="Última tirada"><div><span>Última tirada</span><p>${escape(roll?.label ?? 'Sin tiradas')}</p></div><div class="dice">${roll ? dice(roll, true) : '—'}</div></section><section class="chronicle"><div class="section-heading"><h2>Crónica del duelo</h2><span>Pública</span></div><ol aria-live="polite" aria-relevant="additions">${state.log.slice(-35).reverse().map(entry => `<li>${entry.die ? `<span class="log-die">${entry.die}</span>` : ''}${escape(entry.text)}</li>`).join('')}</ol></section></aside>`;
+  return `<aside class="sidebar ${state.phase === 'recharge' && !state.pending ? 'recharge-active' : ''}"><section class="command-panel" aria-label="Acciones disponibles" tabindex="-1">${spectator && busy ? `<div data-spectator-notices>${notices}</div>` : notices}${content}</section><section class="dice-panel" aria-label="Última tirada"><div><span>Última tirada</span><p>${escape(roll?.label ?? 'Sin tiradas')}</p></div><div class="dice">${roll ? dice(roll, true) : '—'}</div></section><section class="chronicle"><div class="section-heading"><h2>Crónica del duelo</h2><span>Pública</span></div><ol aria-live="polite" aria-relevant="additions">${state.log.slice(-35).reverse().map(entry => `<li>${entry.die ? `<span class="log-die">${entry.die}</span>` : ''}${escape(entry.text)}</li>`).join('')}</ol></section></aside>`;
 }
 
 function dice(roll: Roll, revealed: boolean): string {
@@ -477,7 +478,7 @@ function turnPanel(): string {
   const next = state.pending ? state.pending.kind === 'opportunity' ? 'Elige quién realiza el golpe de oportunidad.' : state.pending.kind === 'effect' ? 'Elige el efecto del ataque.' : state.pending.kind === 'recover' ? 'Elige una carta para recuperar.' : state.pending.kind === 'insight' ? 'Resuelve la visión privada para continuar.' : state.pending.kind === 'chain' ? 'Decide si continúas la cadena.' : 'Decide si pagas la Reencarnación.' : hints[state.phase];
   const busy = (spectator || (state.mode === 'bot' && owner === 1)) && state.phase !== 'finished';
   const phases = ['recharge', 'scrap', 'deploy', 'move', 'combat', 'discard', 'end-turn'] as const;
-  return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === phase ? 'current-phase' : state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></aside>`;
+  return `<aside class="turn-panel owner-${owner}" aria-label="Turno y siguiente acción"><p class="mobile-phase-instruction">${escape(busy ? `${spectator ? '' : 'Espera al bot. '}${botBusyInstruction(spectator)}` : next)}</p><details class="turn-details" ${typeof matchMedia === 'function' && matchMedia('(min-width: 801px)').matches ? 'open' : ''}><summary><span>Turno ${state.turn} · ${escape(state.players[state.active].name)} · ${state.pending ? 'Reacción de' : 'Decide'} ${escape(state.players[owner].name)}</span> <strong class="current-phase">${phaseNames[state.phase]}</strong></summary><span class="badge badge-outline">${spectator ? 'Observando bots' : state.mode === 'bot' ? `Contra bot · ${escape(BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label)}` : 'Dos jugadores'}</span><h2>Turno ${state.turn}</h2><p>Turno de <strong>${escape(state.players[state.active].name)}</strong></p><p>${state.pending ? 'Reacción de' : 'Decide'} <strong>${escape(state.players[owner].name)}</strong></p><h3>Fases</h3><ol class="phase-track" aria-label="Fases">${phases.map((phase, index) => `<li class="${state.phase === 'finished' || index < phases.indexOf(state.phase as typeof phases[number]) ? 'completed-phase' : ''}" ${state.phase === phase ? 'aria-current="step"' : ''}>${index + 1}. ${phaseNames[phase]}</li>`).join('')}</ol><section class="next-action" aria-label="Qué hacer ahora"><h3>${busy ? 'Espera al bot' : 'Qué hacer ahora'}</h3><p>${busy ? botBusyInstruction(spectator) : next}</p>${state.phase === 'combat' && !busy && !state.pending ? '<p>Revisa el tablero antes de ir a Limpieza.</p>' : ''}</section><p class="owner-legend">Sur: azul · Norte: rojo<br>Cada familia conserva su símbolo.</p></details></aside>`;
 }
 
 function handoffScreen(): string {
@@ -492,9 +493,22 @@ function render(): void {
   try { renderView(); } finally { game = liveGame; effectNotice = liveEffect; message = liveMessage; fallbackNotice = liveFallback; }
 }
 
+const referenceTriggers = ['deck', 'my-deck', 'rules'] as const;
+function focusKey(element: HTMLElement | null): string | undefined {
+  const reference = referenceTriggers.find(name => element?.hasAttribute(`data-${name}`));
+  return reference ? `reference:${reference}` : element?.dataset.focusKey;
+}
+function focusTarget(key: string): HTMLElement | null {
+  const reference = referenceTriggers.find(name => key === `reference:${name}`);
+  return app.querySelector<HTMLElement>(reference ? `[data-${reference}]` : `[data-focus-key="${CSS.escape(key)}"]`);
+}
+
 function renderView(): void {
-  const focused = (document.activeElement as HTMLElement | null)?.dataset.focusKey;
-  if (focused) returnFocusKey = focused;
+  const handoff = !!game && !shownRoll && game.mode === 'hotseat' && viewer === undefined && game.phase !== 'finished';
+  const menuOpen = !handoff && !!game && app.querySelector('[data-menu][aria-expanded="true"]') !== null;
+  const focused = focusKey(document.activeElement as HTMLElement | null);
+  if (handoff) returnFocusKey = undefined;
+  else if (focused) returnFocusKey = focused;
   foreground = '';
   const scroll = app.querySelector('.hand-strip')?.scrollLeft ?? 0;
   if (!game) app.innerHTML = startScreen();
@@ -502,13 +516,17 @@ function renderView(): void {
   else {
     const perspective = game.mode === 'bot' ? 0 : viewer ?? game.active;
     const effect = effectNotice ? `<p class="effect-notice" role="status">${escape(effectNotice)}</p>` : '';
-    const html = `${header(true)}<main class="match"><div class="match-layout">${turnPanel()}<div class="table-area">${playerBar(perspective === 0 ? 1 : 0)}${board()}${playerBar(perspective)}${hand()}</div>${commandPanel()}</div></main>${spectator && game.phase !== 'finished' ? `<div data-spectator-effect>${effect}</div>` : effect}`;
+    const recharge = !spectator && !(game.mode === 'bot' && decisionOwner(game) === 1) && game.phase === 'recharge' && !game.pending;
+    const chooseCard = !spectator && game.phase === 'deploy' && !game.pending && !selectedCard && !selectedUnit && visibleHand(game, viewer, spectator) !== undefined && currentActions().some(action => action.type === 'play' && game!.players[decisionOwner(game!)].hand.some(card => card.uid === action.card));
+    const html = `${header(true)}<main class="match"><nav class="mobile-toolbar" aria-label="Navegación del duelo"><strong class="mobile-toolbar-phase">${phaseNames[game.phase]}</strong><button class="btn btn-sm mobile-actions" type="button" data-mobile-actions="${recharge ? 'recharge' : chooseCard ? 'hand' : ''}">${spectator ? 'Controles de reproducción' : recharge ? 'Elegir recarga' : chooseCard ? 'Elegir carta' : 'Acciones'}</button>${visibleHand(game, viewer, spectator) !== undefined ? '<button class="btn btn-sm" type="button" data-mobile-focus="board">Tablero</button><button class="btn btn-sm" type="button" data-mobile-focus="hand">Mano</button>' : ''}</nav><div class="match-layout">${turnPanel()}<div class="table-area">${playerBar(perspective === 0 ? 1 : 0)}${board()}${playerBar(perspective)}${hand()}</div>${commandPanel()}</div></main>${spectator && game.phase !== 'finished' ? `<div data-spectator-effect>${effect}</div>` : effect}`;
     if (spectator && game.phase !== 'finished' && app.querySelector('[data-spectator-speed]')) {
       const next = document.createElement('template');
       next.innerHTML = html;
       if (!updateSpectatorView(app, next.content)) app.innerHTML = html;
+      else app.querySelector('.mobile-toolbar-phase')!.textContent = phaseNames[game.phase];
     } else app.innerHTML = html;
   }
+  if (menuOpen) app.querySelector('[data-menu]')?.setAttribute('aria-expanded', 'true');
   if (shownRoll || foreground || phaseNotice) {
     document.querySelector('#reference-dialog')?.remove();
     app.insertAdjacentHTML('beforeend', `<dialog id="decision-dialog" class="modal" aria-label="${shownRoll ? 'Tirada de dados' : phaseNotice ? 'Avance de fase' : 'Decisión del duelo'}"><div class="modal-box decision-sheet" tabindex="-1">${shownRoll ? rollScreen() : phaseNotice ? game?.phase === 'discard' ? '<p role="status">Limpieza completa.</p>' : '<p role="status">No tiene acciones disponibles. Avanzando a la siguiente fase…</p>' : foreground}</div></dialog>`);
@@ -520,9 +538,12 @@ function renderView(): void {
   const handStrip = app.querySelector('.hand-strip');
   if (handStrip) handStrip.scrollLeft = scroll;
   if (!game && localSetup) app.querySelector<HTMLInputElement>('#south-name')?.focus();
-  if (shownRoll || foreground || phaseNotice) return;
+  if (shownRoll || foreground || phaseNotice || document.querySelector('dialog[open]')) return;
   else if (viewer === undefined && game?.mode === 'hotseat') app.querySelector<HTMLButtonElement>('[data-ready]')?.focus();
-  else if (!spectator && returnFocusKey) app.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(returnFocusKey)}"]`)?.focus({ preventScroll: true });
+  else if (!spectator && returnFocusKey) {
+    const target = focusTarget(returnFocusKey);
+    if (target?.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true });
+  }
 }
 
 function resetSelection(): void {
@@ -532,6 +553,8 @@ function resetSelection(): void {
 function start(mode: Game['mode']): void {
   const playerNames: [string, string] = spectator ? spectatorBots.map((id, owner) => `Bot ${owner === 0 ? 'Sur' : 'Norte'} · ${BOT_DIFFICULTIES.find(level => level.id === id)!.label}`) as [string, string] : game ? [game.players[0].name, game.players[1].name] : [app.querySelector<HTMLInputElement>('#south-name')?.value ?? '', mode === 'bot' ? `Bot · ${BOT_DIFFICULTIES.find(level => level.id === botDifficulty)!.label}` : app.querySelector<HTMLInputElement>('#north-name')?.value ?? ''];
   cancelTimers();
+  returnFocusKey = undefined;
+  app.querySelector('[data-menu]')?.setAttribute('aria-expanded', 'false');
   document.querySelector('#reference-dialog')?.remove();
   game = createLiveGame(mode, Math.random, playerNames, undefined, true);
   initialDeck = [...game.players[0].hand, ...game.players[0].deck].map(card => card.id).sort();
@@ -639,7 +662,11 @@ function perform(action: Action): void {
       if (forced) game = commitTransition(game, forced, stats!);
     }
     viewer = nextViewer(game, viewer);
-    if (viewer === undefined) document.querySelector('#reference-dialog')?.remove();
+    if (viewer === undefined) {
+      returnFocusKey = undefined;
+      app.querySelector('[data-menu]')?.setAttribute('aria-expanded', 'false');
+      document.querySelector('#reference-dialog')?.remove();
+    }
     message = ''; resetSelection();
     if (spectator) {
       const frame = { game, effect: effectNotice, message, fallback: fallbackNotice };
@@ -696,7 +723,7 @@ function scheduleBot(): void {
 }
 
 function exitMatch(): void {
-  cancelTimers(); document.querySelector('#reference-dialog')?.remove(); game = undefined; spectatorHistory = []; spectatorCursor = 0; initialDeck = []; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
+  cancelTimers(); returnFocusKey = undefined; document.querySelector('#reference-dialog')?.remove(); game = undefined; spectatorHistory = []; spectatorCursor = 0; initialDeck = []; stats = undefined; viewer = undefined; spectator = false; localSetup = false; botSetup = false; resetSelection(); render();
   app.querySelector<HTMLElement>('[data-start="bot"]')?.focus();
 }
 
@@ -705,7 +732,7 @@ function confirmExit(): void {
   sheet.className = 'modal';
   sheet.setAttribute('aria-labelledby', 'exit-title');
   sheet.setAttribute('aria-describedby', 'exit-warning');
-  sheet.innerHTML = `<div class="modal-box decision-sheet">
+  sheet.innerHTML = `<div class="modal-box decision-sheet exit-sheet">
     <h2 id="exit-title">¿Abandonar la partida?</h2>
     <p id="exit-warning">Si vuelves al inicio, la partida actual no se guardará.</p>
     <form method="dialog" class="modal-action flex-wrap">
@@ -748,13 +775,20 @@ function confirmRestart(): void {
   cancelBotWorker();
 }
 
-function dialog(title: string, contents: string): void {
+function dialog(title: string, contents: string, insetReference = false): void {
   document.querySelector('#reference-dialog')?.remove();
   const sheet = document.createElement('dialog');
-  sheet.id = 'reference-dialog'; sheet.className = 'modal';
+  sheet.id = 'reference-dialog'; sheet.className = insetReference ? 'modal inset-reference' : 'modal';
   sheet.setAttribute('aria-labelledby', 'reference-title');
-  sheet.innerHTML = `<div class="modal-box reference-sheet"><form method="dialog"><button class="btn btn-sm btn-ghost close-dialog" aria-label="Cerrar">Cerrar</button></form><h2 id="reference-title">${escape(title)}</h2>${contents}</div><form method="dialog" class="modal-backdrop"><button aria-label="Cerrar ventana">Cerrar</button></form>`;
-  sheet.addEventListener('close', () => sheet.remove(), { once: true });
+  sheet.innerHTML = `<div class="modal-box reference-sheet"><div class="reference-header"><form method="dialog"><button class="btn btn-sm btn-ghost close-dialog" aria-label="Cerrar">${insetReference ? '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>' : 'Cerrar'}</button></form><h2 id="reference-title">${escape(title)}</h2></div>${contents}</div><form method="dialog" class="modal-backdrop"><button aria-label="Cerrar ventana">Cerrar</button></form>`;
+  const trigger = document.activeElement as HTMLElement | null;
+  const triggerKey = focusKey(trigger);
+  sheet.addEventListener('close', () => {
+    sheet.remove();
+    if (document.querySelector('dialog[open]')) return;
+    const target = trigger?.isConnected ? trigger : triggerKey ? focusTarget(triggerKey) : null;
+    if (target?.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true });
+  }, { once: true });
   document.body.append(sheet); sheet.showModal();
 }
 
@@ -775,7 +809,7 @@ function showRules(): void {
     <h3>Efectos de ataque</h3><p>Los efectos persistentes aparecen junto a la criatura o al Mago; Empuje y Amnesia son inmediatos. Consulta Colección completa y el detalle de cada carta para sus condiciones y equipos.</p><div class="effect-reference">${Object.entries(effectHelp).map(([id, description]) => `<p>${effectIcon(id as Effect)} <b>${effectNames[id as Effect]}</b> ${description}</p>`).join('')}</div>
     <h3>Reencarnación y cadenas</h3><p>Una Híbrida destruida puede reencarnar pagando 1 Materia y 1 Foco: vuelve a una de las últimas tres posiciones del mazo; si no se paga, va al cementerio. Planificador necesita que el primer ataque acierte para abrir la cadena. Cada continuación ataca un objetivo legal distinto; si esquiva, queda consumido y la cadena puede seguir con otro objetivo legal sin visitar.</p>
     <h3>Desempate</h3><p>Si ambos pierden simultáneamente, gana la otra barra más alta. Si igualan, ambos tiran D6 hasta desempatar.</p>
-    <h3>Bot aleatorio</h3><p>En Despliegue elige entre pasar y cada carta jugable, y después una variante legal. En Desguazar y Maniobra elige entre pasar y cada acción legal. En Combate elige entre pasar y cada pareja de atacante y objetivo, y después el tipo de ataque. Recalcula las opciones tras cada acción.</p>`);
+    <h3>Bot aleatorio</h3><p>En Despliegue elige entre pasar y cada carta jugable, y después una variante legal. En Desguazar y Maniobra elige entre pasar y cada acción legal. En Combate elige entre pasar y cada pareja de atacante y objetivo, y después el tipo de ataque. Recalcula las opciones tras cada acción.</p>`, true);
 }
 
 function showDeck(myDeck = false): void {
@@ -783,7 +817,7 @@ function showDeck(myDeck = false): void {
   const roster = Object.values(CARD_BY_ID).filter(card => !myDeck || initialDeck.includes(card.id as CardId)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const kinds = { creature: 'Criatura', spell: 'Hechizo', equipment: 'Equipamiento' } as const;
   const kindIcon = (kind: keyof typeof kinds) => `<span aria-hidden="true">${kind === 'creature' ? '♟' : kind === 'spell' ? '✦' : '⚔'}</span>`;
-  dialog(myDeck ? 'Mazo inicial' : 'Colección completa', `${myDeck ? '<p>Composición inicial compartida, sin orden ni manos.</p>' : '<p>198 fichas de referencia: 156 diseños vigentes y 42 históricos.</p>'}<div class="deck-filters"><fieldset><legend>Tipo de carta</legend><div>${(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => `<button class="btn btn-sm" type="button" data-kind-filter="${kind}" aria-pressed="true">${kindIcon(kind)} ${kinds[kind]}</button>`).join('')}</div></fieldset><fieldset><legend>Categoría</legend><div>${(['body', 'mind', 'hybrid'] as const).map(family => `<button class="btn btn-sm" type="button" data-family-filter="${family}" aria-pressed="true">${glyph({ family } as CardDefinition)} ${names[family]}</button>`).join('')}</div></fieldset></div><p data-catalog-count></p><div data-catalog-list>${roster.map(card => `<article class="reference-card ${card.family}" data-family="${card.family}" data-kind="${card.kind}"><p>${live.has(card.id as CardId) ? 'Vigente' : 'Histórica'}</p>${cardReference(card)}${myDeck ? `<p>${initialDeck.filter(id => id === card.id).length} ${initialDeck.filter(id => id === card.id).length === 1 ? 'copia' : 'copias'}</p>` : ''}</article>`).join('')}</div>`);
+  dialog(myDeck ? 'Mazo inicial' : 'Colección completa', `${myDeck ? '<p>Composición inicial compartida, sin orden ni manos.</p>' : '<p>198 fichas de referencia: 156 diseños vigentes y 42 históricos.</p>'}<div class="deck-filters"><fieldset><legend>Tipo de carta</legend><div>${(Object.keys(kinds) as (keyof typeof kinds)[]).map(kind => `<button class="btn btn-sm" type="button" data-kind-filter="${kind}" aria-pressed="true">${kindIcon(kind)} ${kinds[kind]}</button>`).join('')}</div></fieldset><fieldset><legend>Categoría</legend><div>${(['body', 'mind', 'hybrid'] as const).map(family => `<button class="btn btn-sm" type="button" data-family-filter="${family}" aria-pressed="true">${glyph({ family } as CardDefinition)} ${names[family]}</button>`).join('')}</div></fieldset></div><p data-catalog-count></p><div data-catalog-list>${roster.map(card => `<article class="reference-card ${card.family}" data-family="${card.family}" data-kind="${card.kind}"><p>${live.has(card.id as CardId) ? 'Vigente' : 'Histórica'}</p>${cardReference(card)}${myDeck ? `<p>${initialDeck.filter(id => id === card.id).length} ${initialDeck.filter(id => id === card.id).length === 1 ? 'copia' : 'copias'}</p>` : ''}</article>`).join('')}</div>`, true);
   const sheet = document.querySelector<HTMLDialogElement>('#reference-dialog')!;
   const update = () => {
     const families = new Set([...sheet.querySelectorAll<HTMLButtonElement>('[data-family-filter][aria-pressed="true"]')].map(button => button.dataset.familyFilter));
@@ -855,11 +889,33 @@ app.addEventListener('submit', event => {
   for (const input of inputs) input.setCustomValidity(input.value.trim() ? '' : 'Escribe un nombre.');
   if (event.target.reportValidity()) start('hotseat');
 });
+app.addEventListener('keydown', event => {
+  const toggle = app.querySelector<HTMLButtonElement>('[data-menu][aria-expanded="true"]');
+  if (event.key === 'Escape' && toggle && !document.querySelector('dialog[open]')) {
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus();
+  }
+});
 app.addEventListener('click', event => {
-  const element = (event.target as Element).closest<HTMLElement>('[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-my-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-previous],[data-spectator-pause],[data-spectator-step]');
+  const element = (event.target as Element).closest<HTMLElement>('[data-menu],[data-mobile-actions],[data-mobile-focus],[data-start],[data-setup-back],[data-cancel-selection],[data-ready],[data-rules],[data-deck],[data-my-deck],[data-info-card],[data-roll-next],[data-restart],[data-exit],[data-home],[data-action],[data-select-card],[data-cell],[data-attack-type],[data-zone],[data-spectator-previous],[data-spectator-pause],[data-spectator-step]');
   if (!element) return;
   event.preventDefault();
   const presented = (spectator ? spectatorHistory[spectatorCursor]?.game : undefined) ?? game;
+  if ('menu' in element.dataset) {
+    element.setAttribute('aria-expanded', String(element.getAttribute('aria-expanded') !== 'true'));
+    return;
+  }
+  if ('mobileActions' in element.dataset) {
+    if (element.dataset.mobileActions === 'hand') { app.querySelector<HTMLElement>('.hand-panel[data-hand-owner]')?.focus(); return; }
+    const panel = app.querySelector<HTMLElement>('.command-panel');
+    (element.dataset.mobileActions === 'recharge' ? panel?.querySelectorAll<HTMLElement>('[data-action]')[2] : panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)'))?.focus();
+    if (!panel?.contains(document.activeElement)) panel?.focus();
+    return;
+  }
+  if ('mobileFocus' in element.dataset) {
+    app.querySelector<HTMLElement>(element.dataset.mobileFocus === 'board' ? '.tactical-board' : '.hand-panel[data-hand-owner]')?.focus();
+    return;
+  }
   if ('start' in element.dataset) {
     if (element.dataset.start === 'spectator') { spectatorSetup = true; render(); }
     else if (element.dataset.start === 'hotseat') { localSetup = true; render(); }
@@ -911,7 +967,9 @@ app.addEventListener('click', event => {
   if ('selectCard' in element.dataset) {
     const uid = element.dataset.selectCard!;
     if (privateHandOwner(game, viewer) === undefined) return;
-    resetSelection(); selectedCard = uid; render(); return;
+    resetSelection(); selectedCard = uid; render();
+    if (event.detail !== 0 && typeof matchMedia === 'function' && matchMedia('(max-width: 800px)').matches && !foreground) app.querySelector<HTMLElement>('.board-cell.legal-cell')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return;
   }
   if ('attackType' in element.dataset) { attackType = element.dataset.attackType as AttackType; render(); return; }
   if ('cell' in element.dataset) {
