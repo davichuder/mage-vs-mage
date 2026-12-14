@@ -73,7 +73,7 @@ test('recast excludes both occurrences when finding grave recalls and pact gifts
 test('legacy targeted spell remains playable normally', () => {
   const game = createGame('hotseat', rng, undefined, ['H03']);
   game.active = 0; game.phase = 'deploy';
-  Object.assign(game.players[0], { hand: [card('legacy', 'H03')], matter: 2, focus: 2 });
+  Object.assign(game.players[0], { hand: [card('legacy', 'H03')], matter: 1, focus: 1 });
   game.units = [makeUnit(card('foe', 'C02'), 1, 13, 0)];
   const action = legalActions(game).find(a => a.card === 'legacy' && a.target === 'foe')!;
   assert.ok(action);

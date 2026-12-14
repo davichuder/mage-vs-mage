@@ -44,7 +44,7 @@ test('guided policy uses Medium below the threshold and Very Easy at the thresho
 });
 
 test('current revision excludes prior checkpoint and large histogram renders', () => {
-  assert.equal(labRevision, 9);
+  assert.equal(labRevision, 10);
   assert.equal(supportsLabRevision(6), false);
   assert.equal(supportsLabRevision(labRevision), true);
   assert.match(chartSVG('histogram', Array(240100).fill(1), Array(240100).fill(2), ['A', 'B'], 'turnos'), /<svg/);

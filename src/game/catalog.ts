@@ -1,3 +1,4 @@
+import { BALANCE_COSTS } from './balance-costs.ts';
 import { CARDS, CATALOG_CREATURE_BASE, CATALOG_CREATURE_ADDITIONS } from './cards.ts';
 import type { Family, AttackType } from './cards.ts';
 export type { Family } from './cards.ts';
@@ -64,3 +65,4 @@ for (const [id, effect] of Object.entries({ H02: 'choose', C07: 'physical', M07:
   if (effect !== 'choose') catalog[id].text = `${effect === 'physical' ? 'El ataque del portador es físico' : effect === 'mental' ? 'El ataque del portador es mental' : effect === 'boost' ? 'El portador obtiene +1 ATQ' : 'El daño de ataques al portador se reduce en 1 si es de 2 o más'}.${catalog[id].family === 'hybrid' ? ' Reencarnación.' : ''}`;
 }
 export const CARD_BY_ID: Record<string, CardDefinition> = { ...catalog, ...EQUIPMENT, ...TRIO_SPELLS, ...Object.fromEntries(MYTHIC_CREATURES.map(card => [card.id, card])) };
+for (const card of Object.values(CARD_BY_ID)) Object.assign(card, BALANCE_COSTS[card.id]);

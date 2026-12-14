@@ -1,6 +1,6 @@
 # Deck composition
 
-Each random duel samples one shared 60-card recipe from 198 playable designs, then independently shuffles uniquely identified copies for each player. Seeded Lab matches reproduce the recipe, including paired starter orientations. Costs and quotas are provisional, not balance results.
+Each random duel samples one shared 60-card recipe from 198 playable designs, then independently shuffles uniquely identified copies for each player. Seeded Lab matches reproduce the recipe, including paired starter orientations. Costs use the audited F11-down creature, B+P+A-down equipment and discounted-up spell price vectors; quotas are unchanged.
 
 | Kind | Playable designs | Selected designs | Copies per deck |
 |---|---:|---:|---:|

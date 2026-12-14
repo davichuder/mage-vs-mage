@@ -14,8 +14,8 @@ test('S2: Hard takes certain linked-spell victories for either owner without rea
       const game = createGame('bot', rng);
       game.active = owner;
       game.phase = 'deploy';
-      game.players[owner].matter = 2;
-      game.players[owner].focus = 2;
+      game.players[owner].matter = 1;
+      game.players[owner].focus = 1;
       game.players[1 - owner].sanity = 2;
       const take = (side: 0 | 1, id: 'H03' | 'C01') => {
         for (const zone of [

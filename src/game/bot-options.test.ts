@@ -94,7 +94,7 @@ test('combat pair buckets do not double-weight equipped attack variants', () => 
 test('a recalled playable card appears in the next deployment choice', () => {
   let game = createGame('bot');
   game.active = 0; game.phase = 'deploy';
-  game.players[0].focus = 4;
+  game.players[0].focus = 5;
   game.players[0].hand = [{ uid: 'recall', id: 'M04' }];
   game.players[0].grave = [{ uid: 'recalled', id: 'M01' }];
   game = applyAction(game, legalActions(game).find(action => action.card === 'recall')!);
