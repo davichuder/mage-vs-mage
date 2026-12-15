@@ -1,16 +1,16 @@
 # Deck composition
 
-Each duel samples one shared 60-card recipe from 156 playable designs, then independently shuffles uniquely identified copies for each player. Seeded Lab matches reproduce the recipe, including paired starter orientations. Costs and quotas are provisional, not balance results.
+Each random duel samples one shared 60-card recipe from 198 playable designs, then independently shuffles uniquely identified copies for each player. Seeded Lab matches reproduce the recipe, including paired starter orientations. Costs and quotas are provisional, not balance results.
 
 | Kind | Playable designs | Selected designs | Copies per deck |
 |---|---:|---:|---:|
-| Equipment | 36 | 4 | 10 |
-| Spells | 45 | 6 | 15 |
-| Creatures | 75 | 14 | 35 |
+| Equipment | 44 | 4 | 10 |
+| Spells | 55 | 6 | 15 |
+| Creatures | 99 | 14 | 35 |
 
-Half the selected designs in each kind have two copies and half have three. The spell roster comprises C04, M03 and S03–S45. Historical designs are excluded from sampling but supported historical IDs remain available to explicit recipes; the original ordered recipe remains available for replay.
+Each recipe selects 24 distinct designs from the full eligibility pool. Half the selected designs in each kind have two copies and half have three. Explicit recipes and the original ordered recipe remain available for replay.
 
-During a match, **Mazo inicial** shows the shared starting composition and copy counts, not the shuffled order, current piles or private hands. **Colección completa** opens the full catalog on the home screen and during a match, without a separate starter-deck list. It lists all 198 reference entries, marking 156 current and 42 historical. Both views have independent family and kind filters.
+During a match, **Mazo inicial** shows the shared starting composition and copy counts, not the shuffled order, current piles or private hands. **Colección completa** opens the full catalog on the home screen and during a match, without a separate starter-deck list. It lists all 198 eligible reference entries. Both views have independent family and kind filters.
 
 Planificador (E35) opens its chain only if the first attack hits. Each follow-up targets a new legal target; a dodge consumes that target, but the chain can continue if another unvisited target is legal.
 
