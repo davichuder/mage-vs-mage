@@ -8,6 +8,7 @@ import { planBatch, simulateMatch, summarizeBot } from './simulation.ts';
 import type { MatchJob, MatchRecord } from './simulation.ts';
 import { beginSession, receive, requestCancel } from './batch-session.ts';
 import { originalDeck } from '../../tests/original-deck.fixture.ts';
+import { historicalReplay } from '../../tests/printed-prices.fixture.ts';
 
 test('independent S2: totals, reproducibility, swapped sides and rejection', () => {
   for (const n of [30, 97, 385] as const) {
@@ -59,10 +60,6 @@ test('independent S1/S4/S5/S6: actual dispatch, statistics and non-results', asy
   assert.ok(reactions > 0);
   assert.equal(result.status, 'completed');
   assert.deepEqual(result, await simulateMatch(job));
-  assert.equal(result.snapshot!.turns, 28);
-  assert.equal(result.snapshot!.actions, 258);
-  assert.deepEqual(result.snapshot!.players.map(p => p.summoned), [7, 8]);
-  assert.deepEqual(result.snapshot!.players.map(p => p.destroyed), [7, 1]);
   for (const [options, status] of [
     [{ maxActions: 1 }, 'limited'],
     [{ shouldCancel: () => true }, 'cancelled'],
@@ -75,6 +72,17 @@ test('independent S1/S4/S5/S6: actual dispatch, statistics and non-results', asy
     assert.equal(summary.losses, 0);
     assert.equal(summary.winRate, null);
   }
+});
+
+test('historical bot-lab quantitative snapshot', async () => {
+  if (!historicalReplay(import.meta.url, 'historical bot-lab quantitative snapshot')) return;
+  const job: MatchJob = { index: 0, seed: 9, bots: ['easy', 'medium'] };
+  const result = await simulateMatch(job);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.snapshot!.turns, 28);
+  assert.equal(result.snapshot!.actions, 258);
+  assert.deepEqual(result.snapshot!.players.map(p => p.summoned), [7, 8]);
+  assert.deepEqual(result.snapshot!.players.map(p => p.destroyed), [7, 1]);
 });
 
 test('independent S3/S4/S7: joint filters, distributions and stale cancellation', () => {

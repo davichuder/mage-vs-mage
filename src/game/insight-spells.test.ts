@@ -57,6 +57,7 @@ test('empty views are illegal and S23 recasts without another payment or hidden 
     assert.equal(legalActions(game).some(a => a.card === 'spell'), false);
     game.players[0].deck = [{ uid: 'secret-deck', id: 'C02' }];
     game.players[1].hand = [{ uid: 'secret-hand', id: 'M01' }];
+    game.players[0].focus = 4;
     game.players[0].hand = [{ uid: 'cast', id: 'S23' }];
     game.players[0].grave = [{ uid: 'recast', id }];
     const action = legalActions(game).find(a => a.recast === 'recast')!;

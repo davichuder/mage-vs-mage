@@ -10,15 +10,35 @@ import { labRevision, supportsLabRevision } from './lab-storage.ts';
 const live = () => (cards as typeof cards & { LIVE_CARDS: cards.CardDefinition[] }).LIVE_CARDS;
 const createLive = (...args: Parameters<typeof engine.createGame>) => (engine as typeof engine & { createLiveGame: typeof engine.createGame }).createLiveGame(...args);
 
-test('live roster has 156 unique playable designs and 198 references', () => {
+test('live roster contains all 198 unique playable catalog designs', () => {
   const roster = live();
-  assert.ok(roster, 'LIVE_CARDS is exposed');
   assert.equal(Object.keys(CARD_BY_ID).length, 198);
-  assert.equal(new Set(roster.map(card => card.id)).size, 156);
-  assert.deepEqual(['equipment', 'spell', 'creature'].map(kind => roster.filter(card => card.kind === kind).length), [36, 45, 75]);
-  const ids = (prefix: string, start: number, end: number) => Array.from({ length: end - start + 1 }, (_, i) => `${prefix}${String(start + i).padStart(2, '0')}`);
-  assert.deepEqual(roster.map(card => card.id).sort(), [...ids('E', 1, 36), 'C04', 'M03', ...ids('S', 3, 45), ...ids('N', 1, 75)].sort());
-  assert.ok(roster.every(card => cards.makeDeck(0, [card.id])[0].id === card.id));
+  assert.equal(new Set(roster.map(card => card.id)).size, 198);
+  assert.deepEqual(['equipment', 'spell', 'creature'].map(kind => roster.filter(card => card.kind === kind).length), [44, 55, 99]);
+  assert.deepEqual(roster.map(card => card.id).sort(), Object.keys(CARD_BY_ID).sort());
+  assert.ok(roster.every(card => cards.PLAYABLE_CARD_BY_ID[card.id] === card && cards.makeDeck(0, [card.id])[0].id === card.id));
+});
+
+test('all catalog designs are reachable through live games and Lab simulation across fixed seeds', async () => {
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 256; seed++) {
+    const game = createLive('bot', seededRng(seed), ['easy', 'medium']);
+    const contents = game.players.map(player => [...player.hand, ...player.deck].map(card => card.id));
+    contents[0].forEach(id => seen.add(id));
+    let observed: engine.Game | undefined;
+    await simulateMatch({ index: 0, seed, bots: ['easy', 'medium'] }, { liveDeck: true, chooseAction: current => { observed = current; return undefined; } });
+    assert.ok(observed);
+    assert.deepEqual(observed, game);
+    const counts = (list: cards.CardId[]) => Object.fromEntries([...new Set(list)].sort().map(id => [id, list.filter(item => item === id).length]));
+    assert.deepEqual(counts(contents[0]), counts(contents[1]));
+    for (const [kind, quota] of [['equipment', 4], ['spell', 6], ['creature', 14]] as const) {
+      const values = Object.entries(counts(contents[0])).filter(([id]) => cards.PLAYABLE_CARD_BY_ID[id as cards.CardId].kind === kind).map(([, count]) => count);
+      assert.equal(values.filter(n => n === 2).length, quota / 2);
+      assert.equal(values.filter(n => n === 3).length, quota / 2);
+      assert.equal(values.length, quota);
+    }
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(CARD_BY_ID).sort());
 });
 
 test('sample is reproducible, shared, independently shuffled and uses quotas', () => {
@@ -61,6 +81,27 @@ test('historical recipes and ordered UIDs remain unchanged', () => {
   assert.deepEqual(createLive('hotseat', seededRng(9), undefined, originalDeck), engine.createGame('hotseat', seededRng(9), undefined, originalDeck));
 });
 
+test('fixed Starter retains its original IDs, copies and seeded shuffle', () => {
+  for (const seed of [0, 9, 71]) {
+    const rng = seededRng(seed);
+    const expected = [0, 1].map(owner => {
+      const counts: Record<string, number> = {};
+      const deck = originalDeck.map(id => {
+        const occurrence = counts[id] ?? 0;
+        counts[id] = occurrence + 1;
+        return { id, uid: `${owner}-${id}-${occurrence}` };
+      });
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    });
+    const game = engine.createGame('hotseat', seededRng(seed));
+    assert.deepEqual(game.players.map(player => [...player.hand, ...player.deck]), expected);
+  }
+});
+
 test('seeded live initiative differs from the historical recipe in play and simulation', async () => {
   const seed = 0;
   for (const mode of ['hotseat', 'bot'] as const) {
@@ -101,7 +142,7 @@ test('historical H02 uses the selected critical channel; current equipment uses 
   }
 });
 
-test('revision 6 is no longer compatible', () => {
-  assert.equal(labRevision, 7);
-  assert.equal(supportsLabRevision(6), false);
+test('revisions 6, 7, 8 and 9 are no longer compatible', () => {
+  assert.equal(labRevision, 10);
+  for (const revision of [6, 7, 8, 9]) assert.equal(supportsLabRevision(revision), false);
 });

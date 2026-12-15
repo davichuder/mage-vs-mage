@@ -53,7 +53,7 @@ test('heals against a public enemy that can relocate around a guard', () => {
   game.active = 0; game.phase = 'deploy'; game.units = [makeUnit(enemy, 1, 18, 0)];
   game.units[0].equipment = equipment;
   game.players[0].turns = 3; game.players[1].turns = 3;
-  game.players[0].health = 1; game.players[0].matter = 2; game.players[0].focus = 0;
+  game.players[0].health = 1; game.players[0].matter = 5; game.players[0].focus = 0;
   const action = chooseVeryHardAction(mediumObservation(game), () => 0)!;
   assert.equal(action.card, heal.uid);
   const guardAction = chooseHardAction(mediumObservation(game), () => 0)!;

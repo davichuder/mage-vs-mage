@@ -30,17 +30,17 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
     const { withLabDatabase, readLab } = await import('/src/game/lab-storage.ts');
     return withLabDatabase(readLab);
   });
-  const seed = async (p, state = 'pending', incompatible = false, count = 1) => {
-    await p.evaluate(async ({ state, incompatible, count }) => {
+  const seed = async (p, state = 'pending', incompatible = false, count = 1, revision) => {
+    await p.evaluate(async ({ state, incompatible, count, revision }) => {
       const { withLabDatabase, writeLab, labRevision } = await import('/src/game/lab-storage.ts');
       const { planBatch } = await import('/src/game/simulation.ts');
       const config = { gamesPerPair: 30, seed: 55, bots: ['easy', 'easy'] };
-      const batch = { id: 'saved-actions', revision: incompatible ? 2147483647 : labRevision, config, total: 30, state };
+      const batch = { id: 'saved-actions', revision: revision ?? (incompatible ? 2147483647 : labRevision), config, total: 30, state };
       await withLabDatabase(async db => {
         await writeLab(db, { replace: true, batch });
         for (const job of planBatch(config).slice(0, count)) await writeLab(db, { record: { ...job, status: 'failed' } });
       });
-    }, { state, incompatible, count });
+    }, { state, incompatible, count, revision });
     await p.reload();
     await p.locator('#count-processed').filter({ hasText: new RegExp(`^${count}$`) }).waitFor();
   };
@@ -176,6 +176,24 @@ async (page, baseUrl = 'http://127.0.0.1:5175') => {
       check(await p.locator('#setup [type=submit]').isDisabled(), 'Start allowed with saved results');
       check(!await p.locator('#resume').isVisible(), 'Nonresumable batch offered Continue');
       check(await p.locator('#clear-results').isEnabled(), 'Clear unavailable');
+    });
+  }
+  for (const revision of [7, 8]) {
+    await run(`revision ${revision} results survive reload and require explicit clear`, async p => {
+      await seed(p, 'pending', false, 1, revision);
+      const before = JSON.stringify(await read(p));
+      check(await p.locator('#count-processed').textContent() === '1', 'Saved result not visible');
+      check(await p.locator('#setup [type=submit]').isDisabled(), 'Start enabled for incompatible batch');
+      check(!await p.locator('#resume').isVisible() || await p.locator('#resume').isDisabled(), 'Continue enabled for incompatible batch');
+      await p.locator('#setup').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+      check(await p.evaluate(() => window.probeWorkers) === 0 && JSON.stringify(await read(p)) === before, 'Submit changed incompatible batch');
+      await p.reload();
+      await p.locator('#count-processed').filter({ hasText: /^1$/ }).waitFor();
+      check(JSON.stringify(await read(p)) === before, 'Reload changed incompatible results');
+      await p.locator('#clear-results').click();
+      await p.locator('#clear-dialog').getByRole('button', { name: 'Limpiar resultados', exact: true }).click();
+      await p.locator('#setup [type=submit]:enabled').waitFor();
+      check(!await read(p) && await p.locator('#count-processed').textContent() === '0', 'Explicit clear did not remove fixture');
     });
   }
   await run('pending batch with all records offers no Continue', async p => {

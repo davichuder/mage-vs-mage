@@ -31,7 +31,7 @@ test('catalogue has 30 cards, correct families, copy limits and approved hybrid 
   const deck = makeDeck(0); assert.equal(deck.length, 30);
   for (const [family, count] of [['body', 12], ['mind', 12], ['hybrid', 6]] as const) assert.equal(deck.filter(c => CARDS[c.id].family === family).length, count);
   assert.ok(Object.values(CARDS).every(c => c.copies <= 3));
-  assert.deepEqual([CARDS.H01.matter, CARDS.H01.focus, CARDS.H02.matter, CARDS.H02.focus, CARDS.H03.matter, CARDS.H03.focus], [3, 1, 1, 2, 2, 2]);
+  assert.deepEqual([CARDS.H01.matter, CARDS.H01.focus, CARDS.H02.matter, CARDS.H02.focus, CARDS.H03.matter, CARDS.H03.focus], [2, 3, 1, 2, 1, 1]);
 });
 
 test('equal initial hands and independent decks; first player draws only their own sixth card', () => {

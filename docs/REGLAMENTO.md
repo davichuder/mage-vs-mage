@@ -8,7 +8,7 @@ Esta ventaja busca compensar la iniciativa sin cambiar la tirada ni exigir una d
 
 ## Mazo y referencias
 
-Cada duelo usa una receta compartida de 60 cartas, barajada por separado para cada Mago: 10 de equipo, 15 hechizos y 35 criaturas. Se seleccionan 24 diseños entre 156 jugables. El catálogo incluye 198 referencias; las restantes son históricas. Véase [la composición](DECK.md).
+Cada duelo aleatorio usa una receta compartida de 60 cartas, barajada por separado para cada Mago: 10 de equipo, 15 hechizos y 35 criaturas. Se seleccionan 24 diseños entre las 198 referencias jugables del catálogo. Véase [la composición](DECK.md).
 
 ## Planificador
 

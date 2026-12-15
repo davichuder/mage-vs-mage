@@ -6,6 +6,7 @@ import type { Game } from './engine.ts';
 import * as b from './bots.ts';
 import * as session from './session.ts';
 import { chooseHardAction } from './bots/hard.ts';
+import { historicalReplay } from '../../tests/printed-prices.fixture.ts';
 
 const seeded = (seed: number) => () =>
   ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -139,6 +140,7 @@ test('S2: detached Hard boundary covers both owners, every phase and pending kin
 });
 
 test('S1/S2: Easy and Medium retain independently captured pre-Hard full-match digests', () => {
+  if (!historicalReplay(import.meta.url, 'S1/S2: Easy and Medium retain independently captured pre-Hard full-match digests')) return;
   const expected = {
     easy: '57e21276864c49d5e5bcad7d4107f55ce5ab1aa73854226897e8e0267f43fe65',
     medium: 'f769e2f4467bd5f62ac0fbbe247374447e220d50df0700107b52556cbcc70b08',

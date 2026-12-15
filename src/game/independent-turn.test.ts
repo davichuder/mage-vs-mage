@@ -28,7 +28,7 @@ function rejected(game: Game, action: Action): void {
 test('independent S1/S2: Scrap funding and cleanup are separate immutable boundaries in both modes', () => {
   for (const mode of ['hotseat', 'bot'] as const) {
     let game = fresh(mode);
-    game.players[0].matter = 1;
+    game.players[0].matter = 3;
     game.players[0].grave = [
       { uid: 'body', id: 'C01' },
       { uid: 'mind', id: 'M01' },
@@ -40,13 +40,13 @@ test('independent S1/S2: Scrap funding and cleanup are separate immutable bounda
     rejected(game, { type: 'scrap', card: 'mind' });
     rejected(game, { type: 'scrap', card: 'spell' });
     game = applyAction(game, { type: 'scrap', card: 'body' });
-    assert.equal(game.players[0].matter, 2);
+    assert.equal(game.players[0].matter, 4);
     assert.equal(game.players[0].exile.at(-1)?.uid, 'body');
     rejected(game, { type: 'scrap', card: 'body' });
     game = applyAction(game, { type: 'end' });
     assert.equal(game.phase, 'deploy');
     rejected(game, { type: 'scrap', card: 'body' });
-    game.players[0].hand = [{ uid: 'funded', id: 'C01' }];
+    game.players[0].hand = [{ uid: 'funded', id: 'C02' }];
     game = applyAction(game, legalActions(game).find(action => action.card === 'funded')!);
     assert.equal(game.players[0].matter, 0);
     for (const phase of ['move', 'combat']) {
@@ -126,7 +126,7 @@ test('independent S4-S10: every bucket midpoint, variant, order and resource rec
   assert.equal(new Set([0.1, 0.3, 0.5, 0.7, 0.9].map(value => chooseRandomAction(game, () => value)?.card ?? 'end')).size, 5);
   const spent = applyAction(game, chooseRandomAction(game, () => 0.3)!);
   assert.deepEqual(legalActions(spent), [{ type: 'end' }]);
-  game.players[0].focus = 4;
+  game.players[0].focus = 5;
   game.players[0].hand = [{ uid: 'recall', id: 'M04' }];
   game.players[0].grave = [{ uid: 'returned', id: 'M01' }];
   const recalled = applyAction(game, legalActions(game).find(action => action.card === 'recall')!);

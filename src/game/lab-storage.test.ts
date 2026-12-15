@@ -4,7 +4,7 @@ import { labRevision, supportsLabRevision } from './lab-storage.ts';
 
 test('only the current engine revision can be resumed', () => {
   assert.equal(supportsLabRevision(labRevision), true);
-  for (const revision of [1, 2, 3, 4, 5, 6, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
+  for (const revision of [1, 2, 3, 4, 5, 6, 7, 8, 9, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
 });
 
 test('fresh worker runs in memory when IndexedDB is unavailable', async () => {
@@ -47,8 +47,8 @@ test('busy lock and stale expected checkpoint never fall back', async () => {
   }
 });
 
-for (const type of ['start', 'resume'] as const) test(`revision 6 ${type} preserves saved batch and records`, async () => {
-  const batch = { id: 'old', revision: 6, state: 'pending', config: { gamesPerPair: 30, seed: 42 }, total: 480 };
+for (const revision of [6, 7, 8, 9]) for (const type of ['start', 'resume'] as const) test(`revision ${revision} ${type} preserves saved batch and records`, async () => {
+  const batch = { id: 'old', revision, state: 'pending', config: { gamesPerPair: 30, seed: 42 }, total: 480 };
   const records = [{ index: 0, seed: 42, bots: ['easy', 'easy'], status: 'failed' }];
   const before = structuredClone({ batch, records });
   let writes = 0;
@@ -66,7 +66,7 @@ for (const type of ['start', 'resume'] as const) test(`revision 6 ${type} preser
     } } };
     queueMicrotask(() => request.onsuccess()); return request;
   } } });
-  await import(`./simulation.worker.ts?v5=${type}`);
+  await import(`./simulation.worker.ts?old=${revision}-${type}`);
   scope.onmessage({ data: type === 'start' ? { type, expected: 'old', config: batch.config, workers: 1 } : { type, expected: 'old', workers: 1 } });
   assert.deepEqual(await done, { type: 'error', error: 'El motor cambió. Limpia los resultados guardados para iniciar otra tanda.' });
   assert.equal(writes, 0);
