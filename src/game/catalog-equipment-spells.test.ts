@@ -44,8 +44,8 @@ for (const [id, matter, focus] of [['C14', 1, 0], ['H11', 1, 1]] as const) for (
 }
 
 const spells: [CardId, 'draw' | 'steal', number, number][] = [
-  ['C08', 'draw', 1, 0], ['C13', 'draw', 2, 0], ['M13', 'draw', 0, 2],
-  ['M08', 'steal', 0, 1], ['M14', 'steal', 0, 1], ['H12', 'steal', 1, 1],
+  ['C08', 'draw', 2, 0], ['C13', 'draw', 2, 0], ['M13', 'draw', 0, 2],
+  ['M08', 'steal', 0, 3], ['M14', 'steal', 0, 3], ['H12', 'steal', 2, 1],
 ];
 for (const [id, effect, matter, focus] of spells) for (const owner of [0, 1] as const) {
   test(`${id} ${effect}, owner ${owner}`, () => {

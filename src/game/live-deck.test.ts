@@ -142,7 +142,7 @@ test('historical H02 uses the selected critical channel; current equipment uses 
   }
 });
 
-test('revisions 6, 7 and 8 are no longer compatible', () => {
-  assert.equal(labRevision, 9);
-  for (const revision of [6, 7, 8]) assert.equal(supportsLabRevision(revision), false);
+test('revisions 6, 7, 8 and 9 are no longer compatible', () => {
+  assert.equal(labRevision, 10);
+  for (const revision of [6, 7, 8, 9]) assert.equal(supportsLabRevision(revision), false);
 });

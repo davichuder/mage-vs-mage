@@ -4,7 +4,7 @@ import { labRevision, supportsLabRevision } from './lab-storage.ts';
 
 test('only the current engine revision can be resumed', () => {
   assert.equal(supportsLabRevision(labRevision), true);
-  for (const revision of [1, 2, 3, 4, 5, 6, 7, 8, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
+  for (const revision of [1, 2, 3, 4, 5, 6, 7, 8, 9, labRevision + 1]) assert.equal(supportsLabRevision(revision), false);
 });
 
 test('fresh worker runs in memory when IndexedDB is unavailable', async () => {
@@ -47,7 +47,7 @@ test('busy lock and stale expected checkpoint never fall back', async () => {
   }
 });
 
-for (const revision of [6, 7, 8]) for (const type of ['start', 'resume'] as const) test(`revision ${revision} ${type} preserves saved batch and records`, async () => {
+for (const revision of [6, 7, 8, 9]) for (const type of ['start', 'resume'] as const) test(`revision ${revision} ${type} preserves saved batch and records`, async () => {
   const batch = { id: 'old', revision, state: 'pending', config: { gamesPerPair: 30, seed: 42 }, total: 480 };
   const records = [{ index: 0, seed: 42, bots: ['easy', 'easy'], status: 'failed' }];
   const before = structuredClone({ batch, records });
