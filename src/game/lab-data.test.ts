@@ -12,6 +12,35 @@ import { wilson95 } from './statistics.ts';
 import { summarizeBot } from './simulation.ts';
 import * as labData from './lab-data.ts';
 
+test('match outcomes include winnerless double defeats once and respect pair initiative', () => {
+  const game = createGame('bot'); game.winner = 0; game.phase = 'finished';
+  const stats = createMatchStats(game); stats.first = 0;
+  const snapshot = matchSnapshot(game, stats);
+  const reasons = ['health', 'sanity', 'both', 'double-defeat'] as const;
+  const records: MatchRecord[] = Array.from({ length: 750 }, (_, index) => {
+    const reason = reasons[index < 75 ? 0 : index < 225 ? 1 : index < 450 ? 2 : 3];
+    return { index, seed: index, bots: ['easy', 'medium'], status: 'completed', snapshot: { ...snapshot, first: index % 2 as 0 | 1, winner: reason === 'double-defeat' ? undefined : 0, telemetry: { ...snapshot.telemetry!, winReason: reason } } };
+  });
+  const outcomeGames = (labData as unknown as { outcomeGames: (r: MatchRecord[], a?: BotDifficulty, b?: BotDifficulty, starts?: boolean) => MatchRecord[] }).outcomeGames;
+  const count = (items: MatchRecord[]) => reasons.map(reason => items.filter(item => item.snapshot?.telemetry?.winReason === reason).length);
+  assert.deepEqual(count(outcomeGames(records)), [75, 150, 225, 300]);
+  assert.deepEqual(count(outcomeGames(records, 'easy', 'medium', true)), [38, 75, 112, 150]);
+  assert.deepEqual(count(outcomeGames(records, 'medium', 'easy', false)), [38, 75, 112, 150]);
+  const extra = [
+    ...(['failed', 'limited', 'cancelled'] as const).map((status, index) => ({ ...records[0], index: 750 + index, status })),
+    { ...records[0], index: 753, snapshot: { ...snapshot, telemetry: undefined } },
+  ];
+  assert.deepEqual(count(outcomeGames([...records, ...extra])), [75, 150, 225, 300]);
+  assert.equal(outcomeGames([...records, ...extra]).length, 751);
+  assert.equal(outcomeGames([extra[3]])[0].snapshot?.telemetry, undefined);
+  assert.equal(observations(records, 'easy', 'medium', {}).length, 450);
+  assert.equal(summarizeBot(records, 'easy', { opponent: 'medium' }).wins, 450);
+  assert.equal(labData.pooledGames(labData.pooledObservations(records, {})).length, 450);
+  const mirror = { ...records[0], bots: ['easy', 'easy'] as [BotDifficulty, BotDifficulty] };
+  assert.equal(outcomeGames([mirror], 'easy', 'easy', true).length, 1);
+  assert.equal(outcomeGames([mirror], 'easy', 'easy', false).length, 1);
+});
+
 test('progress percentage never displays completion before all records are processed', () => {
   assert.equal(labData.progressPercent(0, 0), '0 %');
   assert.equal(labData.progressPercent(0, 30), '0 %');

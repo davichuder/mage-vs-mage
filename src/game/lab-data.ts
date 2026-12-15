@@ -25,6 +25,15 @@ export function observations(records: readonly MatchRecord[], bot: BotDifficulty
   });
 }
 
+export function outcomeGames(records: readonly MatchRecord[], bot?: BotDifficulty, opponent?: BotDifficulty, starts?: boolean) {
+  return records.filter(record => {
+    if (record.status !== 'completed' || !record.snapshot) return false;
+    if (bot === undefined || opponent === undefined) return true;
+    return ([0, 1] as const).some(owner => record.bots[owner] === bot && record.bots[1 - owner] === opponent
+      && (starts === undefined || (record.snapshot!.first === owner) === starts));
+  });
+}
+
 export function matrixCell(records: readonly MatchRecord[], bot: BotDifficulty, opponent: BotDifficulty) {
   const items = observations(records, bot, opponent, {});
   return { wins: items.filter(item => item.won).length, count: items.length };
